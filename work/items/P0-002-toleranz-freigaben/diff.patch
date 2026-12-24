@@ -1,0 +1,90 @@
+diff -ruN -x .git -x P0-002-toleranz-freigaben /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-002/docs/architecture/SECURITY_PRIVACY.md ./docs/architecture/SECURITY_PRIVACY.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-002/docs/architecture/SECURITY_PRIVACY.md	2026-12-24 11:10:58.661873162 +0000
++++ ./docs/architecture/SECURITY_PRIVACY.md	2026-12-24 11:12:43.848554243 +0000
+@@ -18,7 +18,7 @@
+ | T-06 | Lieferkette (Pakete, Modellgewichte) | Lockfiles, Prüfsummen für Gewichte, keine Pickle-Gewichte unbekannter Herkunft, Lizenz-Gate | CI-Prüfung |
+ | T-07 | Kostenmissbrauch (GPU, LLM) | Kontingente, Ratenlimits, Job-Timeouts | Lasttest |
+ | T-08 | Geheimnisse im Repository | Secret-Scan, `.env` ignoriert, Secret-Store | CI-Scan |
+-| T-09 | Weitergeleitete Freigabelinks (FR-31) | zufälliges Token ≥ 128 Bit, nur als Hash gespeichert, Ablauf, Widerruf, nur Lesen eines Stands, Zugriffslog, `noindex`, kein Zugriff auf Originalfotos | Ablauf- und Widerrufstest |
++| T-09 | Weitergeleitete Freigabelinks (FR-31) | zufälliges Token ≥ 128 Bit, nur als Hash gespeichert, Pflichtablauf, Widerruf, nur Lesen der ausgewählten Inhalte eines Stands, Zugriffslog, `noindex`; kein Zugriff auf Original-Fotos, Original-Video-Upload oder Quellvideo (Regeln unter Freigaben) | Ablauf-, Widerrufs- und Negativtests |
+ | T-10 | Sitzungs- und Tokendiebstahl, CSRF | kurzlebige Token, `HttpOnly`/`Secure`/`SameSite`-Cookies im Web, CSRF-Schutz, enge CORS-Liste; mobil Keychain/Keystore | Security-Tests |
+ | T-11 | XSS über Namen, SVG, glTF | Ausgabekodierung, CSP, SVG-Uploads nicht ausliefern oder bereinigen, glTF ohne externe URIs | Tests mit Schadinhalten |
+ | T-12 | Missbrauch signierter Uploads | Schlüssel, Typ und Maximalgröße im signierten Auftrag, Quarantäne bis zur Prüfung | Grenzwerttests |
+@@ -35,6 +35,16 @@
+ - Organisation = Mandant; jede Zeile mit `tenant_id`. Rollen: Owner, Editor, Viewer. Plattform-Support nur mit protokolliertem, befristetem Zugriff.
+ - Siehe [ADR-0009](../adr/0009-multi-tenancy.md).
+ 
++## Freigaben
++
++**Begriffe:** *Original-Video-Upload* (mit Ton und Standort, nur Quarantäne), *bereinigtes Quellvideo* (nur Videospur, Projektquelle), *abgeleitete Inhalte* (3D-Modell, Besichtigung, Renderings, Grundrisse).
++
++1. Ein Freigabelink enthält nur eine **ausdrückliche Positivliste** abgeleiteter Inhalte, die ein dazu berechtigtes Projektmitglied ausgewählt hat; Erstellen und Widerrufen nur Owner und Editor, nie Viewer (Vorschlag). Neue Inhalte kommen nicht automatisch hinzu.
++2. Original-Video-Upload, Quellvideo, Frames, Keyframes, Punktwolken, Original-Fotos und hochgeladene Original-Grundrisse oder Scans sind nie Teil eines Freigabelinks. Der Original-Video-Upload ist überhaupt nicht freigebbar.
++3. Das bereinigte Quellvideo wird nur in einem **separaten Vorgang** freigegeben (FR-46): eigene Bestätigung mit Hinweis auf sichtbare Personen und Dokumente, Berechtigung nur für die Rolle Owner (Vorschlag), eigenes Token mit den Schutzmaßnahmen aus T-09 (≥ 128 Bit, nur Hash, Zugriffslog, `noindex`), Pflichtablauf mit begrenzter Höchstlaufzeit (Wert offen, vor FR-46 festzulegen), Widerruf, Audit-Log. Die Unkenntlichmachung vor Freigabe gilt auch hier; ist sie nicht sicher erfolgt, wird nicht freigegeben.
++4. Jeder Abruf prüft serverseitig Token, Ablauf, Widerruf, Mandant und Zugehörigkeit zur Positivliste. Signierte Objekt-URLs gelten nur für das einzelne Objekt und höchstens 5 Minuten (Vorschlag); damit wirkt ein Widerruf spätestens danach. Bereits Heruntergeladenes lässt sich nicht zurückholen.
++5. Keine indirekten Wege: Quellen und abgeleitete Inhalte liegen unter getrennten Speicherpräfixen; keine Präfix- oder Ordnerfreigaben. Objektschlüssel, die in URLs sichtbar werden, sind zufällig und ohne Quell- oder Aufnahmebezug. Freigegebene Inhalte und ihre Metadaten enthalten keine Quell-IDs, Zeitbereiche, Speicherpfade, Quell-URLs oder Aufnahmedaten. Aus Fotos oder Video gewonnene Texturen und Bilder werden vor der Freigabe wie oben unkenntlich gemacht.
++
+ ## Datenfluss und Fristen
+ 
+ Fristen sind Vorschläge und juristisch zu bestätigen.
+diff -ruN -x .git -x P0-002-toleranz-freigaben /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-002/docs/architecture/SYSTEM_ARCHITECTURE.md ./docs/architecture/SYSTEM_ARCHITECTURE.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-002/docs/architecture/SYSTEM_ARCHITECTURE.md	2026-12-24 11:10:58.663649384 +0000
++++ ./docs/architecture/SYSTEM_ARCHITECTURE.md	2026-12-24 11:12:43.849021848 +0000
+@@ -78,9 +78,13 @@
+ 
+ Vier unabhängige Achsen: API-Version, Modellschema, Revisionen (Gebäude, Design), Pipeline- und Modellgewicht-Version.
+ 
++## Freigaben
++
++`projects` verwaltet Freigaben als Positivliste einzelner abgeleiteter Objekte eines Stands. Auslieferung nur nach serverseitiger Prüfung; Original-Video-Upload und Quellvideo sind nie Teil eines Freigabelinks, das bereinigte Quellvideo hat einen getrennten Vorgang. Regeln: [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md), Abschnitt Freigaben.
++
+ ## Export
+ 
+-glTF/GLB (Darstellung), PDF/SVG (Plan) ab Phase 4; IFC und USDZ später. Exporte nennen Revision, Maßstabsstatus und Unverbindlichkeit.
++glTF/GLB (Darstellung), PDF/SVG (Plan) ab Phase 4; IFC und USDZ später. Exporte nennen Revision, Maßstabsstatus und Unverbindlichkeit. Modell- und Planexporte enthalten weder Quellmedien noch Verweise darauf (Quell-IDs, Zeitbereiche, Speicherpfade); der vollständige Datenexport eines Mandanten ist davon getrennt und kein Freigabeweg.
+ 
+ ## Monitoring und Skalierung
+ 
+diff -ruN -x .git -x P0-002-toleranz-freigaben /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-002/docs/process/DEVELOPMENT_ROADMAP.md ./docs/process/DEVELOPMENT_ROADMAP.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-002/docs/process/DEVELOPMENT_ROADMAP.md	2026-12-24 11:10:58.667634562 +0000
++++ ./docs/process/DEVELOPMENT_ROADMAP.md	2026-12-24 11:12:43.846521692 +0000
+@@ -54,7 +54,7 @@
+ 
+ | Kriterium | Messung | Zielwert Phase 3 | Go-Schwelle Phase 0 |
+ |---|---|---|---|
+-| Vollständigkeit | Anteil Referenzwände nach Trefferdefinition aus Phase 2, je Raum (brauchbare Videos) | Median ≥ 80 % | ≥ 60 % |
++| Vollständigkeit | Anteil Referenzwände nach Video-Trefferdefinition (250 mm, unten), je Raum (brauchbare Videos) | Median ≥ 80 % | ≥ 60 % |
+ | Maßabweichung | relativer Längenfehler mit einem Referenzmaß | Median ≤ 5 %, p90 ≤ 10 % | Median ≤ 8 % |
+ | Kamerapfad | Anteil registrierter Keyframes; RMSE an Markern; Anzahl Segmentabbrüche | ≥ 80 %; ≤ 100 mm; berichtet | ≥ 60 %; ≤ 250 mm |
+ | Verarbeitungszeit | Wandzeit je Videominute auf festgelegter GPU | ≤ 10 min | ≤ 30 min |
+@@ -62,7 +62,7 @@
+ | Nicht rekonstruierbar | Anteil brauchbar gelabelter Videos ohne Ergebnis | ≤ 20 % | ≤ 40 % |
+ | Ablehnung | schlechte Videos abgelehnt oder gewarnt / gute fälschlich abgelehnt | ≥ 90 % / ≤ 10 % | ≥ 70 % / ≤ 20 % |
+ 
+-Ergebnisse werden je Dimension aufgeschlüsselt, Fehlschläge mitberichtet. Trefferdefinition bei Video: Wand, wenn beide Endpunkte ≤ 250 mm abweichen (entspricht 5 % bei 5 m; gröber als beim Grundriss). Der Benchmark läuft durch den geplanten Ingest, nicht auf den Originaldateien. Die GPU wird vor dem ersten Lauf festgelegt und dokumentiert.
++Ergebnisse werden je Dimension aufgeschlüsselt, Fehlschläge mitberichtet. **Video-Trefferdefinition** (für Go-Schwelle Phase 0 und Zielwert Phase 3): Eine Wand zählt als Treffer, wenn beide Endpunkte ≤ 250 mm abweichen (entspricht 5 % bei 5 m). Das ist ein Bewertungsmaßstab, kein Messergebnis und keine Genauigkeitszusage. Die 100 mm der Phase 2 gelten nicht für Video; die Werte der Zeile Kamerapfad betreffen die Abweichung an Markern. Der Benchmark läuft durch den geplanten Ingest, nicht auf den Originaldateien. Die GPU wird vor dem ersten Lauf festgelegt und dokumentiert.
+ 
+ ## Phase 1: Core-Plattform und Building Model
+ 
+@@ -113,7 +113,7 @@
+ - NFR-02 erfüllt; ab 360 px ansehbar.
+ - ≥ 4 von 5 Testpersonen lösen drei Korrekturaufgaben ohne Hilfe.
+ - glTF- und PDF/SVG-Export validiert.
+-- Freigabelinks: Ablauf und Widerruf getestet.
++- Freigabelinks: Ablauf und Widerruf getestet; negative Tests belegen, dass über einen Link weder Original-Video-Upload, Quellvideo, Frames, Keyframes, Original-Fotos, Original-Grundrisse, Punktwolken, Quell-Metadaten noch nicht ausgewählte Inhalte oder fremde Mandanten erreichbar sind (FR-31). Falls FR-46 umgesetzt wird: zusätzlich Tests für Rolle, Ablauf, Widerruf und Sperre ohne Unkenntlichmachung.
+ - 2D- und Verwaltungsoberflächen ohne offene WCAG-2.2-AA-Verstöße im automatisierten und manuellen Audit.
+ 
+ Risiken: Editoraufwand unterschätzt.
+diff -ruN -x .git -x P0-002-toleranz-freigaben /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-002/docs/product/REQUIREMENTS.md ./docs/product/REQUIREMENTS.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-002/docs/product/REQUIREMENTS.md	2026-12-24 11:10:58.675504758 +0000
++++ ./docs/product/REQUIREMENTS.md	2026-12-24 11:12:43.847004284 +0000
+@@ -56,7 +56,8 @@
+ | ID | Anforderung | Prio | Phase |
+ |---|---|---|---|
+ | FR-30 | Benutzer, Organisationen, Projekte, Rollen (Owner, Editor, Viewer) | M | 1 |
+-| FR-31 | Freigabelinks mit Ablauf und Widerruf | S | 4 |
++| FR-31 | Freigabelinks mit Ablauf und Widerruf, nur für einzeln ausgewählte abgeleitete Inhalte (3D-Modell, Besichtigung, Renderings, Grundrisse); nie Original-Video-Upload oder Quellvideo | S | 4 |
++| FR-46 | Freigabe des bereinigten Quellvideos nur als separater, ausdrücklich autorisierter, befristeter und widerrufbarer Vorgang | K | 4 |
+ | FR-32 | Abrechnung, Kontingente | M | 8 |
+ 
+ ## Nicht-funktional

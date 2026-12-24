@@ -1,0 +1,4 @@
+{
+  "builtinAgents": ["general-purpose", "Explore", "Plan", "claude-code-guide", "web-fetch"],
+  "builtinSkills": ["code-review", "simplify", "security-review", "init", "run", "workflow-authoring", "claude-api"]
+}

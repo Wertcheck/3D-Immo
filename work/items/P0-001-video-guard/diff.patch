@@ -1,0 +1,1272 @@
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/.claude/agents/immo-reconstruction-engineer.md ./.claude/agents/immo-reconstruction-engineer.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/.claude/agents/immo-reconstruction-engineer.md	2026-12-24 10:07:36.918680595 +0000
++++ ./.claude/agents/immo-reconstruction-engineer.md	2026-12-24 11:05:28.831640493 +0000
+@@ -1,6 +1,6 @@
+ ---
+ name: immo-reconstruction-engineer
+-description: 'Grundrissanalyse, Computer Vision, Photogrammetrie, ML-Inferenz und GPU-Worker unter services/workers.'
++description: 'Grundrissanalyse, Computer Vision, Foto- und Video-Rekonstruktion, Photogrammetrie, ML-Inferenz und GPU-Worker unter services/workers.'
+ tools: Read, Grep, Glob, Edit, Write, Bash, Skill
+ skills:
+   - immo-handoff
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/.claude/hooks/immo_isolation_guard.py ./.claude/hooks/immo_isolation_guard.py
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/.claude/hooks/immo_isolation_guard.py	2026-12-24 10:07:36.924490490 +0000
++++ ./.claude/hooks/immo_isolation_guard.py	2026-12-24 10:51:08.487941316 +0000
+@@ -1,41 +1,89 @@
+ #!/usr/bin/env python3
+-"""PreToolUse guard: Claude may only call this project's agents and skills plus listed built-ins."""
++"""PreToolUse guard: Claude may only call this project's agents and skills plus listed built-ins.
++
++Fails closed: anything that is not positively identified as allowed exits with 2.
++Input values are never echoed, so messages cannot carry secrets or paths.
++Field names verified with Claude Code 2.1.358: Agent -> tool_input.subagent_type
++(absent when omitted), Skill -> tool_input.skill.
++"""
+ import json
++import re
+ import sys
+ from pathlib import Path
+ 
+ CLAUDE_DIR = Path(__file__).resolve().parent.parent
++PROJECT_NAME = re.compile(r"immo-[a-z0-9]+(-[a-z0-9]+)*")
++DOC = "docs/agentic/RESOURCE_ISOLATION.md"
+ 
+ 
+-def decide(event: dict) -> str | None:
+-    """Return the reason for blocking, or None to leave the decision to the normal flow."""
+-    config = json.loads((CLAUDE_DIR / "isolation.json").read_text(encoding="utf-8"))
++def declared_name(path: Path) -> str | None:
++    """The name Claude Code registers: taken from the frontmatter, not from the file name."""
++    head = re.match(r"---\n(.*?)\n---\n", path.read_text(encoding="utf-8"), re.S)
++    lines = re.findall(r"^name[ \t]*:(.*)$", head.group(1), re.M) if head else []
++    return lines[0].strip() if len(lines) == 1 else None
++
++
++def project_names(folder: str) -> set[str]:
++    """Regular, non-symlinked immo- definitions whose declared name matches their location."""
++    base = CLAUDE_DIR / folder
++    if base.is_symlink():
++        return set()
++    if folder == "agents":
++        entries = [(path, path.stem) for path in base.glob("immo-*.md")]
++    else:
++        entries = [(path, path.parent.name) for path in base.glob("immo-*/SKILL.md")]
++    return {
++        name for path, name in entries
++        if PROJECT_NAME.fullmatch(name) and not path.is_symlink() and not path.parent.is_symlink()
++        and declared_name(path) == name
++    }
++
++
++def builtin_names(key: str) -> set[str]:
++    path = CLAUDE_DIR / "isolation.json"
++    if path.is_symlink():
++        raise ValueError("symlink")
++    config = json.loads(path.read_text(encoding="utf-8"))
++    names = config[key]
++    if not isinstance(names, list) or not all(isinstance(n, str) and n for n in names):
++        raise ValueError(key)
++    return set(names)
++
++
++def decide(event: object) -> str | None:
++    """Return the reason for blocking, or None to leave the decision to the normal permission flow."""
++    if not isinstance(event, dict):
++        return "Ereignisdaten sind kein Objekt."
+     tool = event.get("tool_name")
+-    args = event.get("tool_input") or {}
+-    if tool in ("Agent", "Task"):
+-        name = args.get("subagent_type") or "general-purpose"
+-        allowed = {p.stem for p in (CLAUDE_DIR / "agents").glob("immo-*.md")} | set(config["builtinAgents"])
+-        kind = "Agent"
+-    elif tool == "Skill":
+-        name = str(args.get("skill", "")).lstrip("/")
+-        allowed = {p.parent.name for p in (CLAUDE_DIR / "skills").glob("immo-*/SKILL.md")} | set(config["builtinSkills"])
+-        kind = "Skill"
++    args = event.get("tool_input")
++    if tool not in ("Agent", "Task", "Skill"):
++        return "Werkzeugname fehlt oder ist für diesen Guard unbekannt."
++    if not isinstance(args, dict):
++        return "Werkzeugdaten fehlen oder sind ungültig."
++
++    if tool == "Skill":
++        kind, field, key, folder = "Skill", "skill", "builtinSkills", "skills"
+     else:
+-        return None
++        kind, field, key, folder = "Agent", "subagent_type", "builtinAgents", "agents"
++        if "isolation" in args and args["isolation"] != "worktree":
++            return "Agenten außerhalb dieser Sitzung (isolation) sind nicht freigegeben."
++
++    name = args.get(field)
++    if not isinstance(name, str) or not name:
++        return f"{kind}-Identität fehlt: '{field}' muss ausdrücklich angegeben werden."
++    allowed = project_names(folder) | builtin_names(key)
+     if name in allowed:
+         return None
+-    return (f"{kind} '{name}' gehört nicht zu 3D-Immo (docs/agentic/RESOURCE_ISOLATION.md). "
+-            "Eingebaute Funktionen werden in .claude/isolation.json freigegeben.")
++    return f"{kind} ist für 3D-Immo nicht freigegeben. Zulässig: {', '.join(sorted(allowed))}."
+ 
+ 
+ def main() -> int:
+     try:
+         reason = decide(json.load(sys.stdin))
+-    except Exception as error:  # unreadable input or config blocks; unknown field names do not
+-        print(f"immo_isolation_guard: {error}", file=sys.stderr)
+-        return 2
++    except Exception as error:  # type only: messages of OSError and JSON errors can contain paths or input
++        reason = f"Guard konnte nicht entscheiden ({type(error).__name__})."
+     if reason:
+-        print(reason, file=sys.stderr)
++        print(f"immo_isolation_guard: {reason} Siehe {DOC}.", file=sys.stderr)
+         return 2
+     return 0
+ 
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/.claude/settings.json ./.claude/settings.json
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/.claude/settings.json	2026-12-24 10:07:36.928229144 +0000
++++ ./.claude/settings.json	2026-12-24 10:56:42.939609233 +0000
+@@ -7,6 +7,14 @@
+       "Bash(git -C * commit *)",
+       "Bash(git -C * push *)",
+       "Edit(.claude/**)",
++      "Edit(/.claude/**)",
++      "Edit(/**/.claude/**)",
++      "Edit(/CLAUDE.md)",
++      "Edit(/**/CLAUDE.md)",
++      "Edit(/**/CLAUDE.local.md)",
++      "Edit(/.mcp.json)",
++      "Edit(/tools/**)",
++      "Edit(/tests/guard/**)",
+       "SendMessage",
+       "Workflow",
+       "mcp__claude-code-remote__create_session",
+@@ -43,7 +51,9 @@
+         "hooks": [
+           {
+             "type": "command",
+-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/immo_isolation_guard.py\""
++            "command": "g=\"$CLAUDE_PROJECT_DIR/.claude/hooks/immo_isolation_guard.py\"; [ -f \"$g\" ] || { echo 'immo_isolation_guard: Guard-Datei fehlt.' >&2; exit 2; }; python3 -I -B \"$g\" || exit 2",
++            "timeout": 30,
++            "onFailure": "block"
+           }
+         ]
+       }
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/.claude/skills/immo-reconstruction-eval/SKILL.md ./.claude/skills/immo-reconstruction-eval/SKILL.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/.claude/skills/immo-reconstruction-eval/SKILL.md	2026-12-24 10:07:36.949819426 +0000
++++ ./.claude/skills/immo-reconstruction-eval/SKILL.md	2026-12-24 11:05:23.575640181 +0000
+@@ -1,6 +1,6 @@
+ ---
+ name: immo-reconstruction-eval
+-description: 'Rekonstruktion bewerten: Datensätze, Metriken, Konfidenzkalibrierung, GPU. Laden bei Grundriss-, Foto- oder Photogrammetriearbeit.'
++description: 'Rekonstruktion bewerten: Datensätze, Metriken, Konfidenzkalibrierung, GPU. Laden bei Grundriss-, Foto-, Video- oder Photogrammetriearbeit.'
+ ---
+ 
+ # immo-reconstruction-eval
+@@ -16,7 +16,7 @@
+ ## Arbeitsanweisungen
+ 
+ 1. Vor dem Lauf Metriken und Schwellen festschreiben.
+-2. Grundriss: Wand-/Öffnungs-F1, Raum-IoU, Längenfehler, Korrekturzeit. Fotos: Registrierungsrate, Maßfehler, Abdeckung.
++2. Grundriss: Wand-/Öffnungs-F1, Raum-IoU, Längenfehler, Korrekturzeit. Fotos: Registrierungsrate, Maßfehler, Abdeckung. Video: Kriterien des Video-Benchmarks in `docs/process/DEVELOPMENT_ROADMAP.md` (Vollständigkeit, Maßfehler, Kamerapfad, Laufzeit, GPU-Speicher, nicht rekonstruierbare und abgelehnte Videos).
+ 3. Code-, Gewichts- und Datensatzlizenz getrennt prüfen; nichtkommerzielle Artefakte höchstens als gekennzeichnete Forschungsbaseline.
+ 4. Konfidenz gegen Ground Truth kalibrieren (Reliability-Kurve).
+ 5. Version, Parameter, Hardware, Laufzeit und Kosten je Lauf protokollieren. Fehlschläge mitberichten.
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/.claude/skills/immo-security-privacy/SKILL.md ./.claude/skills/immo-security-privacy/SKILL.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/.claude/skills/immo-security-privacy/SKILL.md	2026-12-24 10:07:36.951489942 +0000
++++ ./.claude/skills/immo-security-privacy/SKILL.md	2026-12-24 10:56:41.327609137 +0000
+@@ -16,7 +16,7 @@
+ ## Arbeitsanweisungen
+ 
+ 1. Datenfluss und Vertrauensgrenzen der Änderung benennen.
+-2. Prüfen: Objektautorisierung, RLS, Uploadparsing, signierte URLs, Geheimnisse, Logs ohne Personenbezug, Löschpfad, Werkzeugrechte, Drittanbieter.
++2. Prüfen: Objektautorisierung, RLS, Uploadparsing (bei Video auch Tonspur, Standortdaten, Decoder-Sandbox, Ressourcengrenzen), signierte URLs, Geheimnisse, Logs ohne Personenbezug, Löschpfad, Werkzeugrechte, Drittanbieter.
+ 3. Befunde mit Schweregrad `kritisch`, `hoch`, `mittel`, `niedrig`, Fundstelle, Ausnutzungsszenario und Abhilfe.
+ 4. Kritisch oder hoch = Veto. Nur beheben lassen oder durch den Menschen schriftlich akzeptieren.
+ 
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/README.md ./README.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/README.md	2026-12-24 10:07:36.962038135 +0000
++++ ./README.md	2026-12-24 10:52:29.973132443 +0000
+@@ -1,6 +1,6 @@
+ # 3D-Immo
+ 
+-Plattform, die aus Grundrissen, Fotos und Raumscans editierbare, maßstäbliche 3D-Gebäudemodelle erzeugt und darauf Innenraumgestaltung ermöglicht.
++Plattform, die aus Grundrissen, Fotos, Videos und Raumscans editierbare, maßstäbliche 3D-Gebäudemodelle erzeugt und darauf Innenraumgestaltung ermöglicht.
+ 
+ **Status:** Projektfundament. Es ist keine Produktfunktion implementiert.
+ 
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/adr/0013-video-input.md ./docs/adr/0013-video-input.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/adr/0013-video-input.md	1970-01-01 00:00:00.000000000 +0000
++++ ./docs/adr/0013-video-input.md	2026-12-24 10:52:29.973255231 +0000
+@@ -0,0 +1,26 @@
++# ADR-0013: Video als gleichwertiger Eingabeweg
++
++- Status: Angenommen (vom Auftraggeber vorgegeben, Auftrag P0-001); Verfahren und Grenzen offen
++- Datum: 2026-12-24
++
++## Kontext
++
++Rundgang-Videos sind für Nutzer leicht zu erstellen, für die Rekonstruktion aber schwierig (Unschärfe, Stabilisierung, fehlender Maßstab, große Dateien).
++
++## Entscheidung
++
++Video ist ein eigener Eingabeweg mit eigener Ingest- und Pipeline-Stufe. Er nutzt den Pipeline-Vertrag aus ADR-0010 und endet als Proposal im Building Model. Video ist Quellenart, keine neue Messmethode.
++
++## Alternativen
++
++- Video nur als Fotoserie behandeln (Frames hochladen): weniger Aufwand, verliert Zeitfolge und Trajektorie.
++- Nur native Scans: genauer, schließt Web-Nutzer und vorhandene Videos aus.
++- Video nur zur Wiedergabe als Rundgang: liefert kein editierbares Modell.
++
++## Konsequenzen
++
++Zusätzliche Abhängigkeit für Decoding (Lizenz- und Patentprüfung), größere Angriffsfläche, höhere GPU- und Speicherkosten, Tonspur und Personen als Datenschutzthema.
++
++## Neu bewerten, wenn
++
++Der Phase-0-Benchmark die Go-Schwellen verfehlt.
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/adr/README.md ./docs/adr/README.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/adr/README.md	2026-12-24 10:07:36.989904248 +0000
++++ ./docs/adr/README.md	2026-12-24 10:52:29.973412514 +0000
+@@ -16,3 +16,4 @@
+ | [0010](0010-reconstruction-pipelines.md) | Austauschbare Rekonstruktionspipelines; Verfahren offen | Offen (Evaluierung) |
+ | [0011](0011-license-policy.md) | Lizenz-Gate für Code, Gewichte, Daten und Assets | Vorgeschlagen |
+ | [0012](0012-isolated-agentic-architecture.md) | Eigenständige Agenten- und Skill-Architektur | Angenommen |
++| [0013](0013-video-input.md) | Video als gleichwertiger Eingabeweg | Angenommen |
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/agentic/ORCHESTRATION_GOVERNANCE.md ./docs/agentic/ORCHESTRATION_GOVERNANCE.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/agentic/ORCHESTRATION_GOVERNANCE.md	2026-12-24 10:07:36.993881656 +0000
++++ ./docs/agentic/ORCHESTRATION_GOVERNANCE.md	2026-12-24 10:58:02.948545086 +0000
+@@ -61,6 +61,9 @@
+ ## Unabhängige Prüfung
+ 
+ - Autor ist, wer den Gegenstand entworfen oder geändert hat. Autoren prüfen ihn nicht als unabhängig.
++- Agentenprüfungen sind **getrennt, aber modellintern**: eigene Instanz, nur lesende Werkzeuge, gleiche Modellfamilie und vom Lead beauftragt. Sie werden so bezeichnet und nicht als unabhängige Prüfung ausgegeben. Unabhängig ist nur eine Prüfung durch Menschen oder externe Stellen.
++- Jede Änderung nach dem letzten Prüflauf wird erneut geprüft oder im Bericht als ungeprüft aufgeführt.
++- Agentenaufrufe nennen immer `subagent_type`; sonst blockiert der Guard.
+ - Prüfer werden als neue Instanz gestartet, nie als Fork des Autors.
+ - Prüfer bekommen Gegenstand, Anforderungen und Kriterien, nicht die Einschätzung des Autors. Da sie keine Shell haben, legt der Lead den Diff als `work/items/<ID>/diff.patch` ab.
+ - Von Lead erstellte Architektur prüft der `immo-architecture-reviewer`; dessen Befunde verwirft der Lead nur mit schriftlicher Begründung im Auftrag.
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/agentic/RESOURCE_ISOLATION.md ./docs/agentic/RESOURCE_ISOLATION.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/agentic/RESOURCE_ISOLATION.md	2026-12-24 10:07:36.995471878 +0000
++++ ./docs/agentic/RESOURCE_ISOLATION.md	2026-12-24 11:00:26.330702829 +0000
+@@ -14,32 +14,71 @@
+ 
+ | Ebene | Maßnahme | Wirkung |
+ |---|---|---|
+-| Benennung | Präfix `immo-` | mindert Namenskollisionen; keine Garantie, denn ein gleichnamiger persönlicher Skill hätte Vorrang |
+-| Guard | `.claude/hooks/immo_isolation_guard.py` lässt für Agent- und Skill-Werkzeug nur `immo-`Projektdateien und die Liste in `.claude/isolation.json` zu | Schutz gegen Versehen |
+-| Rückfragen | `.claude/settings.json` verlangt Bestätigung für Commit, Push, Änderungen unter `.claude/`, `SendMessage`, `Workflow` und die aufgelisteten Werkzeuge für Sitzungen, Routinen, Repositories, Umgebungen und Rechnerordner | abhängig vom Berechtigungsmodus |
++| Benennung | Präfix `immo-` | mindert Namenskollisionen; keine Garantie, ein gleichnamiger persönlicher Skill hätte Vorrang |
++| Guard | `.claude/hooks/immo_isolation_guard.py`, fail-closed | Schutz gegen Versehen |
++| Rückfragen | `.claude/settings.json` (unten) | abhängig vom Berechtigungsmodus |
+ | Aufgaben | eigene Queue unter `work/` | organisatorisch |
+-| Konsistenz | `tools/check_foundation.py`: keine Symlinks, Submodule, `.mcp.json`; keine externen Pfade in `.claude/` und `CLAUDE.md`; keine toten oder aus dem Repository führenden Markdown-Links | prüfbar, noch nicht in CI |
++| Konsistenz | `tools/check_foundation.py`, `tests/guard/test_isolation_guard.py` | prüfbar, noch nicht in CI |
+ | Laufzeit | eigene Cloud-Konten, DB, Buckets, GPU-Kontingente und Secrets je Umgebung | Vorgabe für spätere Phasen |
+ 
++## Zulässige Aufrufe
++
++| Werkzeug | Zulässig | Feld |
++|---|---|---|
++| Agent | die `immo-`Agenten unter `.claude/agents/` sowie `general-purpose`, `Explore`, `Plan`, `claude-code-guide`, `web-fetch` | `subagent_type`, **muss angegeben werden** |
++| Skill | die `immo-`Skills unter `.claude/skills/` sowie `code-review`, `simplify`, `security-review`, `init`, `run`, `workflow-authoring`, `claude-api` | `skill` |
++
++Alles andere endet mit Exit 2: fehlende, leere, unbekannte oder abweichend geschriebene Namen, ungültige Ereignisdaten, `isolation` außer `worktree`, fehlende oder verlinkte Konfiguration, Definitionen mit Symlink oder abweichendem bzw. doppeltem `name:`. Meldungen wiederholen keine Eingabewerte.
++
++`general-purpose` hat den vollen Werkzeugsatz und ist bewusst freigegeben; der Guard begrenzt Identitäten, nicht deren Fähigkeiten.
++
++## Hook-Vertrag
++
++- `PreToolUse`, Matcher `Agent|Task|Skill` (`Task` ist ein früherer Name des Agent-Werkzeugs und wird vorsorglich mitgeführt).
++- Exit 0 lässt den normalen Berechtigungsweg weiterlaufen, Exit 2 blockiert. Andere Codes blockieren laut Dokumentation **nicht**; deshalb endet der registrierte Befehl bei jedem Fehler (auch fehlendem `python3`) mit `|| exit 2`.
++- Zeitlimit 30 s mit `onFailure: block` (laut Dokumentation ab Claude Code 2.1.295; ältere Versionen lassen bei Zeitüberschreitung durch).
++- Benötigt eine POSIX-Shell. Ohne `python3` sind alle Agent- und Skill-Aufrufe gesperrt.
++
++## Schutz der Konfiguration
++
++Rückfrage vor Änderungen an `.claude/**` (auch in Unterverzeichnissen), `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `tools/**`, `tests/guard/**`, außerdem vor Commit, Push, `SendMessage`, `Workflow` und den aufgelisteten Werkzeugen für Sitzungen, Routinen, Repositories, Umgebungen und Rechnerordner.
++
++`Edit(...)`-Regeln gelten für alle Werkzeuge, die Dateien ändern, also auch `Write`. `Write(pfad)`-Regeln wertet Claude Code laut Dokumentation nicht aus, deshalb gibt es keine. `/pfad` ist am Projektverzeichnis verankert, ein Pfad ohne `/` am aktuellen Arbeitsverzeichnis.
++
++## Laufzeitnachweis (2026-12-24, Claude Code 2.1.358, `claude -p`, eigenes Konfigurationsverzeichnis)
++
++| Prüfung | Ergebnis |
++|---|---|
++| Feldnamen des Ereignisses (Wegwerfprojekt, Protokoll-Hook) | `tool_input.skill`, `tool_input.subagent_type`; fehlt der Parameter, fehlt das Feld |
++| Projekt-Skill, Projekt-Agent | ausgeführt |
++| `update-config`, Agent ohne `subagent_type`, Agent `claude` | durch den Hook blockiert |
++| Guard-Datei fehlt (Kopie) | blockiert |
++| Schreiben nach `.claude/`, `apps/web/.claude/`, `tools/`, `.mcp.json` (Kopie) | ohne Zustimmung abgelehnt; Kontrolldatei daneben geschrieben |
++
++**NOT VERIFIED:** Verhalten der Rückfragen in interaktiven und `auto`-Sitzungen, Zeitlimit und `onFailure`, fehlendes `python3` innerhalb von Claude Code (nur per `sh -c` getestet), Sitzungsstart aus einem Unterverzeichnis, Änderung von `CLAUDE.md`, Windows. `.claude` und `.mcp.json` sind zusätzlich eingebaute geschützte Pfade; ihr Testergebnis belegt die eigenen Regeln daher nicht allein.
++
+ ## Grenzen
+ 
+-Diese Konfiguration ist eine Leitplanke gegen Versehen, **keine Sandbox** gegen einen fehlgeleiteten oder durch Prompt Injection manipulierten Agenten.
++Diese Konfiguration ist eine Leitplanke gegen Versehen, **keine Sandbox**.
+ 
+-- Agenten mit Shell und Schreibrecht (auch `general-purpose`) können Regeln umgehen: Guard oder Einstellungen per Shell ändern, `claude -p` starten, `git` anders aufrufen, `.env` per `cat` lesen.
+-- Die Rückfrageliste nennt Werkzeuge einer Cloud-Sitzung. Andere Oberflächen und Konnektoren bringen andere Namen mit; die Liste ist nicht vollständig.
+-- Das Laden persönlicher oder Plugin-Skills und -Agenten aus dem Benutzerkonto kann ein Projekt nicht vollständig verhindern.
+-- Vom Menschen getippte `/skill`-Befehle laufen nicht über das Skill-Werkzeug.
+-- Die Feldnamen der Hook-Eingabe sind in der Dokumentation nicht bestätigt. Weicht `subagent_type` ab, wertet der Guard den Aufruf als `general-purpose` und lässt ihn zu. Wirkung in frischer Sitzung verifizieren.
+-- Fehlt `python3`, blockiert der Hook nicht.
++- Wer eine Shell hat (auch `general-purpose`), kann Regeln umgehen: Dateien per Skript ändern, `claude -p` mit anderer Konfiguration starten, `git` anders aufrufen, `.env` lesen. Berechtigungsregeln erfassen Unterprozesse nicht. Beim Aufbau von P0-000 wurden Agentendateien tatsächlich per Shell-Skript neu erzeugt.
++- Der Guard prüft Namen, nicht die geladene Definition. Ein gleichnamiger persönlicher Skill oder Agent kann auch eine freigegebene **eingebaute** Funktion (`run`, `code-review`, `Explore`) ersetzen.
++- Von den Agent-Parametern wird nur `isolation` eingeschränkt; `model`, `effort`, `run_in_background` und künftige Parameter passieren.
++- Commit und Push werden nur in den üblichen Schreibweisen erkannt; `git -c … commit` passt auf keine Regel.
++- Über `Workflow` gestartete Agenten laufen nicht zwingend durch den Guard; das Werkzeug steht nur unter Rückfrage.
++- Die Rückfrageliste nennt Werkzeuge einer Cloud-Sitzung und ist nicht vollständig (z. B. Cron- und Webhook-Werkzeuge fehlen).
++- In `bypassPermissions` greifen Schutzpfade nicht.
++- Das Laden persönlicher oder Plugin-Skills und -Agenten kann ein Projekt nicht vollständig verhindern; vom Menschen getippte `/skill`-Befehle laufen nicht über das Skill-Werkzeug.
+ - Persönliche Einstellungen, Hooks und Konnektoren wirken weiterhin.
+-- Cloud-Umgebung und Netzfreigaben sind geteilt, wenn dieselbe Umgebung für mehrere Projekte dient. **Empfehlung:** eigene Umgebung für 3D-Immo. Die bei der Gründung aktive Freigabeliste enthielt Hosts, die nach anderen Projekten aussehen.
++- Cloud-Umgebung und Netzfreigaben sind geteilt, wenn dieselbe Umgebung für mehrere Projekte dient. Die bei der Gründung aktive Freigabeliste enthielt Hosts, die nach anderen Projekten aussehen; das ist **nicht behoben**. **Empfehlung:** eigene Umgebung für 3D-Immo.
+ 
+ ## Checkliste je neuer Entwicklungsumgebung
+ 
+ 1. `python3 tools/check_foundation.py` läuft ohne Fehler.
+ 2. In einer frischen Sitzung zeigt `/agents` die zehn `immo-`Agenten.
+-3. Testaufruf eines fremden Skills durch Claude wird vom Guard abgelehnt.
+-4. Keine fremden Repositories, `--add-dir`-Verzeichnisse oder Plugins sind angebunden.
++3. Testaufrufe durch Claude: fremder Skill und Agent ohne `subagent_type` werden abgelehnt.
++4. Eine Änderung an `tools/` löst eine Rückfrage aus.
++5. Keine fremden Repositories, `--add-dir`-Verzeichnisse oder Plugins sind angebunden.
+ 
+ ## Prüfung bei Gründung
+ 
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/BUILDING_MODEL.md ./docs/architecture/BUILDING_MODEL.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/BUILDING_MODEL.md	2026-12-24 10:07:37.000746061 +0000
++++ ./docs/architecture/BUILDING_MODEL.md	2026-12-24 11:00:26.332419249 +0000
+@@ -37,7 +37,7 @@
+ | Entität | Wesentliche Attribute |
+ |---|---|
+ | `Building` | id, Name, Georeferenz?, Levels |
+-| `Level` | id, Index, Höhe über Gebäudenull, Standard-Raumhöhe, `scaleStatus` |
++| `Level` | id, Index, Höhe über Gebäudenull, Standard-Raumhöhe, `scaleStatus`, `completeness` (`complete`/`partial`) |
+ | `Node` | id, x, y (Wandknoten) |
+ | `Wall` | id, startNode, endNode, thickness, height, Ausrichtung zur Achse, Typ (außen/innen/unbekannt) |
+ | `Opening` | id, hostWall, Typ (door/window/passage), offset (vom `startNode` entlang der Achse bis zur nächstliegenden Öffnungskante), width, height, sillHeight, Anschlag? |
+@@ -69,6 +69,7 @@
+ ```
+ 
+ - `method`: `manual`, `user_measurement`, `device_scan`, `floorplan_annotation`, `floorplan_extraction`, `photogrammetry`, `ai_estimate`, `default_assumption`.
++- Video ist eine **Quellenart**, keine eigene Methode: `sourceId` verweist auf die Video-Quelle, optional mit `timeRangeMs: [von, bis]`. Die Methode bleibt `photogrammetry`, `ai_estimate` oder, nur bei direkt gemessener Tiefe (LiDAR/ToF) oder parametrischem Gerätescan, `device_scan`. AR-Posen allein ergeben weiterhin `photogrammetry`.
+ - `confidence`: 0–1, **pro Methode kalibriert**. Unkalibrierte Werte dürfen nicht als Wahrscheinlichkeit angezeigt werden.
+ - `verification`: `unverified`, `user_confirmed`, `measured`. Nur Nutzeraktionen setzen die beiden letzten.
+ - Ohne Maßstab: die Etage trägt `scaleStatus = uncalibrated`; Maße werden nicht in Metern ausgewiesen, Budget- und Möbelpassungsfunktionen sind gesperrt.
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/LICENSE_REGISTER.md ./docs/architecture/LICENSE_REGISTER.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/LICENSE_REGISTER.md	2026-12-24 10:07:37.003648161 +0000
++++ ./docs/architecture/LICENSE_REGISTER.md	2026-12-24 10:52:29.970732982 +0000
+@@ -33,6 +33,7 @@
+ | pypdfium2 | Apache-2.0 / BSD-3 | erlaubt (Notices mitliefern) | P | pypi.org/project/pypdfium2 |
+ | PyMuPDF | AGPL-3.0 oder kommerziell | verboten ohne Lizenzkauf | P | pypi.org/project/PyMuPDF |
+ | three.js | MIT | erlaubt | P | github.com/mrdoob/three.js |
++| FFmpeg | LGPL-2.1+; mit `--enable-gpl` (z. B. x264, x265) GPL | Auflagen: nur LGPL-Build ohne `gpl`/`nonfree`; Codec-Patente H.264/HEVC **ungeklärt** | P (Paketdatei) / Patente U | `/usr/share/doc/ffmpeg/copyright` und `ffmpeg -L` (Ubuntu 24.04); ffmpeg.org war nicht erreichbar |
+ | PostGIS | GPL-2.0-or-later | Auflagen: als Dienst betreiben; Weitergabe (On-Prem) prüfen | P / Folgerung U | github.com/postgis/postgis |
+ | MinIO CE | AGPL-3.0, Repo archiviert 2026-04-25 | verboten (nicht gepflegt) | P | github.com/minio/minio |
+ | Redis ≥ 8 | RSALv2 / SSPLv1 / AGPLv3 | vermeiden | P | github.com/redis/redis |
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/MOBILE_ARCHITECTURE.md ./docs/architecture/MOBILE_ARCHITECTURE.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/MOBILE_ARCHITECTURE.md	2026-12-24 10:07:37.005147553 +0000
++++ ./docs/architecture/MOBILE_ARCHITECTURE.md	2026-12-24 10:52:29.969718065 +0000
+@@ -4,7 +4,7 @@
+ 
+ ## Stufen
+ 
+-1. **Responsive Web (ab Phase 1):** ansehen, leichte Bearbeitung, Foto-Upload über die Kamera-Funktion des Browsers.
++1. **Responsive Web (ab Phase 1):** ansehen, leichte Bearbeitung, Foto- und Video-Upload über die Kamera-Funktion des Browsers (ohne Sensordaten, daher ohne eigenen Maßstab).
+ 2. **Native Capture-Apps (Phase 7):** Raumscan, geführte Aufnahme, Offline, Upload-Wiederaufnahme.
+ 3. **Weitere native Funktionen:** AR-Vorschau von Möbeln (später).
+ 
+@@ -27,6 +27,7 @@
+ |---|---|
+ | Manifest | Schemaversion, Gerät, OS, App, Sensorik (LiDAR ja/nein) |
+ | Bilder | mit Intrinsik, Pose, Zeitstempel |
++| Video | optional, ohne Ton, mit Pose und Intrinsik je Frame (ARKit/ARCore), falls verfügbar |
+ | Tiefe / Mesh | optional |
+ | Parametrischer Scan | optional (RoomPlan), als Rohdaten mitgeliefert |
+ | Qualität | Tracking-Zustand, Abdeckung, Unschärfe |
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/RECONSTRUCTION_ARCHITECTURE.md ./docs/architecture/RECONSTRUCTION_ARCHITECTURE.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/RECONSTRUCTION_ARCHITECTURE.md	2026-12-24 10:07:37.006615872 +0000
++++ ./docs/architecture/RECONSTRUCTION_ARCHITECTURE.md	2026-12-24 11:00:26.332820427 +0000
+@@ -41,6 +41,47 @@
+ 
+ Capture-Paket ([MOBILE_ARCHITECTURE.md](MOBILE_ARCHITECTURE.md)) → Übersetzung nach Modellschema → Mehrraum-Registrierung → Proposal.
+ 
++## Pipeline 4: Video (Phase 3, Benchmark in Phase 0)
++
++Video nutzt denselben Pipeline-Vertrag und endet wie alle Wege in einem Proposal.
++
++```mermaid
++flowchart LR
++  U[Upload] --> Q[Quarantäne und Prüfung] --> T[Transkodieren ohne Ton und Standort] --> K[Frames und Keyframes] --> P[Posen und Trajektorie] --> D[Tiefe / MVS] --> G[Ebenen und Elemente] --> C[Kandidat mit Qualität] --> R[Proposal]
++```
++
++### Upload und Verarbeitung
++
++Grenzen sind **Vorschläge** und in Phase 0 zu prüfen.
++
++| Punkt | Vorschlag |
++|---|---|
++| Container, Codecs | MP4, MOV mit H.264 oder H.265/HEVC (8 und 10 Bit); andere abgelehnt, WebM/VP9 und AV1 offen |
++| Grenzen | ≤ 4 GB, ≤ 10 min je Datei, ≤ 4096 × 2160, ≤ 60 fps; mehrere Clips je Projekt |
++| Upload | mehrteilig, wiederaufnehmbar, Prüfsumme; Verarbeitung nur als Job |
++| Zeit und Metadaten | Zeitstempel je Frame aus dem Stream (variable Bildrate beachten), Rotation, Auflösung, Brennweite falls vorhanden |
++| Farbe | HDR wird beim Frame-Export auf SDR abgebildet |
++| Bereinigung | bevorzugt Stream-Copy nur der Videospur (keine Neukodierung, Zeitstempel bleiben); Brennweite wird vorher ins Manifest übernommen |
++
++- **Frame-Extraktion:** nur nach bestandener Prüfung, in der Sandbox.
++- **Keyframes:** Auswahl nach Schärfe, Bewegung und Überlappung; Duplikate und Standbilder verwerfen; Obergrenze je Raum und Video.
++- **Überlappung:** Anzahl und Verteilung der Merkmalskorrespondenzen zwischen Nachbarn; Lücken teilen die Trajektorie in Segmente, die nicht stillschweigend verbunden werden. Jedes nicht registrierte Segment ist ein eigener Kandidat mit eigenem Maßstab; in eine Etage wird es erst nach Ausrichtung und Kalibrierung übernommen. Teilergebnisse setzen `completeness = partial`.
++- **Kamerabewegung:** Reines Drehen am Standort liefert keine Parallaxe und wird als ungeeignet erkannt; schnelle Schwenks, Rolling Shutter und Zoom oder Linsenwechsel werden markiert.
++- **Stabilisierung:** Elektronische Stabilisierung verschiebt die Intrinsik je Frame. Die Aufnahmehilfe empfiehlt, sie abzuschalten; sonst Selbstkalibrierung je Segment und niedrigere Konfidenz. Wirkung in Phase 0 messen.
++
++### Rekonstruktion
++
++1. Kameratrajektorie: SfM bzw. visuelle Odometrie mit Schleifenschluss, alternativ Feed-forward-Modelle ([ADR-0010](../adr/0010-reconstruction-pipelines.md)).
++2. Dichte Geometrie: MVS/Photogrammetrie, ergänzt durch Depth Estimation in texturarmen Bereichen. Geschätzte Tiefe zählt als `ai_estimate`.
++3. Ableitung von Wänden, Öffnungen, Böden, Decken; Möbel verdecken Wände, Verdecktes wird nicht als gesichert ausgegeben.
++4. Maßstab: Video allein ist nur relativ. Metrisch durch Referenzmaß (zwei markierte Punkte oder gedruckter Marker), Grundriss oder Sensordaten (AR-Posen, Gerätetiefe, erst mit nativer Aufnahme).
++5. Fusion mit Fotos und Grundrissen nach den Regeln unten.
++6. Qualität: unzureichende Aufnahmen werden abgelehnt oder als Teilergebnis gekennzeichnet; Konfidenz je Element.
++
++### Ausgabe
++
++Editierbares Modell, daraus 2D-Grundriss, Dollhouse und begehbare Besichtigung. Jedes Element verweist auf Video und Zeitbereich. Punktwolke, Mesh und Frames sind Belege, keine Wahrheit. Generative Visualisierung ändert keine Geometrie; der Interior Scene Graph bleibt getrennt und wird von der Rekonstruktion nicht beschrieben.
++
+ ## Fusion
+ 
+ - Zuordnung von Elementen über räumliche Nähe und Typ, Ausrichtung über vom Nutzer bestätigbare Ankerpunkte.
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/SECURITY_PRIVACY.md ./docs/architecture/SECURITY_PRIVACY.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/SECURITY_PRIVACY.md	2026-12-24 10:07:37.007978792 +0000
++++ ./docs/architecture/SECURITY_PRIVACY.md	2026-12-24 11:00:26.331669949 +0000
+@@ -25,6 +25,9 @@
+ | T-13 | Mandantenvermischung durch Connection-Pooling | `FORCE ROW LEVEL SECURITY`, Mandantenkontext per `SET LOCAL` je Transaktion | Pool-Wiederverwendungstest |
+ | T-14 | Verlust von Datenträgern oder Geräten | Verschlüsselung at rest für DB, Storage, Backups; lokale Scans verschlüsselt und nach Upload gelöscht | Konfigurationsreview |
+ | T-15 | Unbemerkte Zugriffe | unveränderliches Audit-Log für Anmeldung, Freigabe, Export, Löschung, Support | Stichprobe |
++| T-16 | Schadhafte Videodateien (Container, Codec, Parser-Lücken im Decoder) | Prüfung von Magic Bytes und Streams, Positivliste für Container und Codecs, nur ein Videostream, keine externen Referenzen oder Netzprotokolle im Decoder, Sandbox ohne Netz mit CPU-, Speicher-, Zeit- und Plattenlimit, gepflegte Decoder-Version | Fuzz- und Grenzwerttests |
++| T-17 | Ressourcenerschöpfung (lange, hochauflösende oder manipulierte Videos) | Gesamtgröße und Teilezahl serverseitig beim Abschluss des Uploads geprüft, Grenzen vor und beim Dekodieren, Frame-Obergrenze, Kontingent je Mandant, Ablauf unvollständiger Teile | Lasttest |
++| T-18 | Video zeigt Personen, Gesichter, Dokumente, Bildschirme oder enthält Gespräche und Standort | Nur die Videospur wird übernommen; Ton-, Daten-, Telemetrie-, Untertitelspuren und Metadaten werden verworfen. Einzige Ausnahme ist die Quarantäne (siehe Datenfluss). Keyframes, die als Beleg bleiben, werden bei Erzeugung unkenntlich gemacht; Aufnahmehinweis | Upload-, Spuren-, Lösch- und Freigabetest |
+ 
+ ## Authentifizierung und Mandanten
+ 
+@@ -39,6 +42,9 @@
+ | Datenklasse | Empfänger | Aufbewahrung |
+ |---|---|---|
+ | Original-Uploads und Scans | Storage, CPU-/GPU-Worker | bis Nutzer oder Konto löscht |
++| Originalvideo (mit Ton und Standort) | nur Quarantäne und CPU-Worker | ohne Backups, Versionierung und Replikation; automatisch gelöscht nach Bereinigung, Ablehnung oder Fehlschlag, spätestens nach 24 h, auch unvollständige Upload-Teile |
++| Bereinigtes Quellvideo (nur Videospur) | Storage, Worker | als Quelle des Projekts, bis Nutzer oder Konto löscht; danach bleibt die Herkunftsangabe als `gelöschte Quelle` sichtbar |
++| Keyframes, Punktwolken aus Video | Worker, Storage | wie Derivate, außer als Beleg im Projekt |
+ | Derivate, Zwischenstände | Worker, Storage | 30 Tage nach Jobende, sofern nicht Teil des Projekts |
+ | Bilder und Raumdaten an LLM/Bild-KI | externer Anbieter | nur nach Minimierung und Unkenntlichmachung **vor dem Versand**; keine Speicherung beim Anbieter vereinbaren |
+ | Konto- und Abrechnungsdaten | Backend, Zahlungsanbieter | gesetzliche Fristen |
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/SYSTEM_ARCHITECTURE.md ./docs/architecture/SYSTEM_ARCHITECTURE.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/SYSTEM_ARCHITECTURE.md	2026-12-24 10:07:37.009735752 +0000
++++ ./docs/architecture/SYSTEM_ARCHITECTURE.md	2026-12-24 10:52:29.969367102 +0000
+@@ -20,7 +20,7 @@
+   API --> Q
+   API -->|signierte URLs| S[(Object Storage, S3-API)]
+   W & N -->|Upload / Download| S
+-  CPU[CPU-Worker: Parsing, Export] -->|interne Worker-API| API
++  CPU[CPU-Worker: Parsing, Video-Prüfung und Frames, Export] -->|interne Worker-API| API
+   GPU[GPU-Worker: Rekonstruktion] -->|interne Worker-API| API
+   AI[KI-Worker: Design-Agent] -->|interne Worker-API| API
+   CPU & GPU & AI --> S
+@@ -56,11 +56,15 @@
+ 
+ Module greifen nur über öffentliche Schnittstellen aufeinander zu.
+ 
++## Video-Ingest
++
++`assets` nimmt Videos mehrteilig direkt in den Object Storage (Quarantäne). Ein CPU-Worker prüft und transkodiert in der Sandbox (ohne Ton und Standortdaten) und erzeugt Keyframes; ein GPU-Worker rekonstruiert; `reconstruction` legt Kandidat und Proposal an. Jeder Schritt ist ein eigener idempotenter Job, damit ein Fehler nicht das ganze Video neu verarbeitet. Details: [RECONSTRUCTION_ARCHITECTURE.md](RECONSTRUCTION_ARCHITECTURE.md).
++
+ ## Web-App und responsive UX
+ 
+ - Zustände getrennt: Serverzustand, Editorzustand (Operationen, Undo/Redo), Ansicht.
+ - 2D-Plan, Dollhouse und Rundgang sind Ansichten desselben Modells.
+-- Smartphone: ansehen, kommentieren, Fotos hochladen, Möbel grob anordnen. Präzise Geometriebearbeitung ist Desktop-Funktion.
++- Smartphone: ansehen, kommentieren, Fotos und Videos hochladen, Möbel grob anordnen. Präzise Geometriebearbeitung ist Desktop-Funktion.
+ - Rendering: WebGL2 als Basis, WebGPU optional; Meshes clientseitig aus dem Modell, große Assets als glTF mit LOD.
+ 
+ ## API
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/TECHNOLOGY_DECISIONS.md ./docs/architecture/TECHNOLOGY_DECISIONS.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/architecture/TECHNOLOGY_DECISIONS.md	2026-12-24 10:07:37.011571315 +0000
++++ ./docs/architecture/TECHNOLOGY_DECISIONS.md	2026-12-24 10:52:29.970513797 +0000
+@@ -8,6 +8,7 @@
+ |---|---|---|
+ | Wahrheit | eigenes Building Model, getrennt von der Einrichtung | 0002, 0003 |
+ | Einheiten | Ganzzahl-Millimeter, Z-up | 0004 |
++| Eingabewege | Video gleichwertig zu Grundriss, Fotos und Scans | 0013 |
+ | Agentic Coding | eigenständige, isolierte Organisation | 0012 |
+ 
+ ## Vorgeschlagen: braucht Zustimmung des Auftraggebers
+@@ -41,6 +42,7 @@
+ | Feed-forward-Modelle (MapAnything-apache, VGGT-Commercial, DA3) | wenige Bilder, auch bei geringer Überlappung | Maßgenauigkeit unbelegt; GPU-Speicher; Lizenz je Gewicht | Kandidaten |
+ | Gaussian Splatting (gsplat) | fotorealistische Ansicht | keine editierbare Geometrie | optional, nur Darstellung |
+ | RoomPlan | parametrische Räume direkt am Gerät | nur iOS mit LiDAR | Hauptweg iOS |
++| FFmpeg | Demuxen, Dekodieren, Frames | LGPL-Build nötig; der Ubuntu-Build ist GPL; Patentfragen zu H.264/HEVC offen; große Angriffsfläche | Kandidat in Sandbox |
+ | ARCore | Posen, Ebenen, Tiefe | kein RoomPlan-Gegenstück; Scene Semantics nur für Außenräume | Rohdatenquelle |
+ | Three.js | MIT, großes Ökosystem, volle Kontrolle | Editorfunktionen selbst bauen | vorgeschlagen |
+ | Babylon.js | mehr Engine-Funktionen eingebaut | kleinere React-Anbindung | Alternative bei Spike-Fehlschlag |
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/process/DEVELOPMENT_ROADMAP.md ./docs/process/DEVELOPMENT_ROADMAP.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/process/DEVELOPMENT_ROADMAP.md	2026-12-24 10:07:37.013452103 +0000
++++ ./docs/process/DEVELOPMENT_ROADMAP.md	2026-12-24 11:00:26.334109277 +0000
+@@ -17,21 +17,53 @@
+ 
+ ## Phase 0: Proof of Technology
+ 
+-Inhalt: Testdaten mit Ground Truth; Benchmarks Grundriss und Foto; Spikes 3D-Editor, Job-Queue, Ankerplatzierung durch LLM, RoomPlan; Kostenmessung.
++Inhalt: Testdaten mit Ground Truth; Benchmarks Grundriss, Foto und **Video** (unten); Spikes 3D-Editor, Job-Queue, Ankerplatzierung durch LLM, RoomPlan; Kostenmessung.
+ 
+ Abnahme:
+ - ≥ 30 Grundrisse und ≥ 10 Räume mit Referenzmaßen, Nutzungsrecht dokumentiert.
+ - ≥ 3 Rekonstruktionskandidaten auf gleichem Testset gemessen, Bericht mit Empfehlung; ADR-0010 auf `Angenommen` oder begründet vertagt.
+ - Three.js-Spike: ≥ 45 fps (p95) auf Referenzszene; ADR-0006 entschieden.
+-- Queue-Spike: Abbruch, Retry, Idempotenz per Fehlerinjektion belegt; ADR-0007 entschieden.
++- Queue-Spike: Jobverkettung, Abbruch, Retry, Idempotenz per Fehlerinjektion belegt; ADR-0007 entschieden.
+ - Kosten je Rekonstruktion und je KI-Entwurf beziffert.
+ - LLM-Ankerplatzierung: ≥ 80 % von 30 Aufgaben nach höchstens 3 Iterationen regelkonform.
+ - RoomPlan- und ARCore-Spike: je ≥ 5 Räume gemessen, Maßfehler berichtet, Export in den Schema-Entwurf.
+ - Schriftlich festgelegt: Laufzeit- und Kostenbudget je Raum und je KI-Entwurf, API-Referenzlast, Android-Zielwert, Speicherort und Versionierung der Testdaten.
++- Video-Benchmark (unten) durchgeführt und berichtet. Go für Video nur, wenn alle Go-Schwellen der Tabelle erfüllt sind (Ressourcen: nur berichtet).
+ - Go/No-Go je Eingabequelle. Go, wenn der beste lizenzfähige Kandidat erreicht: Grundriss Wand-F1 ≥ 0,80, Öffnungs-F1 ≥ 0,70, Längenfehler Median ≤ 4 %; Foto ≥ 60 % rekonstruierte Räume, Maßfehler Median ≤ 8 %; iOS-Scan Median ≤ 4 %. Sonst entscheidet der Mensch.
+ 
+ Risiken: keine lizenzfähigen Modelle oder Daten; fehlende GPU, Mac, LiDAR-Gerät.
+ 
++### Video-Benchmark (Phase 0)
++
++Alle Zahlen sind **Zielwerte**, keine gemessenen Ergebnisse.
++
++**Testsatz:** ≥ 40 Videos aus ≥ 12 Räumen, mit Einwilligung und ohne unbeteiligte Personen.
++
++| Dimension | Mindestabdeckung |
++|---|---|
++| Kameras | ≥ 3 Geräteklassen (iPhone, Android Mittelklasse, Weitwinkel- oder ältere Kamera) |
++| Auflösung | 1080p und 4K; 30 und 60 fps |
++| Raumgröße | < 10 m², 10–25 m², > 25 m² |
++| Licht | Tageslicht, Kunstlicht, dunkel |
++| Länge | < 60 s; ≥ 3 Mehrraum-Rundgänge von 3–5 min |
++| Bewegung | langsames Umlaufen, schnelle Schwenks, Drehen am Standort, Durchgehen; mit und ohne Stabilisierung |
++| Formate | H.264 und HEVC, mindestens je ein HDR-Video und eines mit variabler Bildrate; Dateien an den Grenzen (10 min, 4 GB) |
++| Negativfälle | ≥ 10 unvollständige oder schlechte Videos, vorab als solche gelabelt |
++
++**Referenz:** je Raum ein aus ≥ 10 Lasermaßen erstellter Referenzgrundriss mit Wandendpunkten, unabhängig vom Verfahren; für den Kamerapfad vermessene Marker. Ausrichtung nur durch Drehung und Verschiebung über zugeordnete Ecken (kein zusätzlicher Maßstab). Vorab gelabelt als **brauchbar**: Raum vollständig umlaufen, Boden-Wand-Kanten sichtbar, durchgehend erkennbar; sonst **schlecht**. AR-Posen gelten nicht als Ground Truth. Das für den Maßstab verwendete Referenzmaß zählt nicht in die Fehlerauswertung.
++
++| Kriterium | Messung | Zielwert Phase 3 | Go-Schwelle Phase 0 |
++|---|---|---|---|
++| Vollständigkeit | Anteil Referenzwände nach Trefferdefinition aus Phase 2, je Raum (brauchbare Videos) | Median ≥ 80 % | ≥ 60 % |
++| Maßabweichung | relativer Längenfehler mit einem Referenzmaß | Median ≤ 5 %, p90 ≤ 10 % | Median ≤ 8 % |
++| Kamerapfad | Anteil registrierter Keyframes; RMSE an Markern; Anzahl Segmentabbrüche | ≥ 80 %; ≤ 100 mm; berichtet | ≥ 60 %; ≤ 250 mm |
++| Verarbeitungszeit | Wandzeit je Videominute auf festgelegter GPU | ≤ 10 min | ≤ 30 min |
++| Ressourcen | Spitzen-GPU-Speicher, RAM, Plattenbedarf, Kosten je Video | ≤ 24 GB GPU-Speicher; Rest berichtet | berichtet |
++| Nicht rekonstruierbar | Anteil brauchbar gelabelter Videos ohne Ergebnis | ≤ 20 % | ≤ 40 % |
++| Ablehnung | schlechte Videos abgelehnt oder gewarnt / gute fälschlich abgelehnt | ≥ 90 % / ≤ 10 % | ≥ 70 % / ≤ 20 % |
++
++Ergebnisse werden je Dimension aufgeschlüsselt, Fehlschläge mitberichtet. Trefferdefinition bei Video: Wand, wenn beide Endpunkte ≤ 250 mm abweichen (entspricht 5 % bei 5 m; gröber als beim Grundriss). Der Benchmark läuft durch den geplanten Ingest, nicht auf den Originaldateien. Die GPU wird vor dem ersten Lauf festgelegt und dokumentiert.
++
+ ## Phase 1: Core-Plattform und Building Model
+ 
+ Inhalt: Repo-Tooling und CI, Auth, Mandanten, Projekte, Asset-Upload, Modellschema 1.0 mit Operationen und Revisionen, lesende 2D-Ansicht.
+@@ -60,12 +92,15 @@
+ 
+ Risiken: Stilvielfalt der Pläne; Trainingsdatenlizenzen.
+ 
+-## Phase 3: Foto-zu-3D
++## Phase 3: Foto- und Video-zu-3D
++
++Inhalt: Foto-Pipeline; Video-Upload, Frame-Verarbeitung und Video-Pipeline (FR-40 bis FR-45).
+ 
+ Abnahme:
+ - Geführte Aufnahme: ≥ 80 % von ≥ 20 Testräumen rekonstruiert (geschlossener Raumumriss, alle Wände nach Treffer-Definition); Maßfehler Median ≤ 5 % mit Referenzmaß.
+ - ≥ 90 % der ungeeigneten Fotosätze werden vor dem Lauf abgelehnt oder gewarnt, höchstens 10 % der geeigneten.
+ - Fusion verändert 0 bestätigte Werte.
++- Video: Zielwerte des Video-Benchmarks auf getrenntem Testsatz (≥ 20 Räume); 0 gespeicherte Tonspuren und Standortdaten (Test); abgebrochene Uploads werden fortgesetzt.
+ - Laufzeit und Kosten je Raum innerhalb des in P0 gesetzten Budgets.
+ 
+ Risiken: texturarme Räume; GPU-Kosten.
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/process/QA_STRATEGY.md ./docs/process/QA_STRATEGY.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/process/QA_STRATEGY.md	2026-12-24 10:07:37.015343692 +0000
++++ ./docs/process/QA_STRATEGY.md	2026-12-24 10:52:29.972260222 +0000
+@@ -12,6 +12,7 @@
+ | Visuell | 3D- und 2D-Referenzansichten | web, QA |
+ | Evaluierung | Rekonstruktion und KI auf getrennten Testsets | reconstruction, interior; QA prüft Protokoll |
+ | Performance und Last | NFR-02, NFR-03 | QA |
++| Video | Formatgrenzen, defekte Dateien, Tonspur und Standort entfernt, Benchmark-Protokoll | reconstruction; QA und security-reviewer prüfen |
+ | Sicherheit | Upload-Fuzzing, Prompt-Injection, Abhängigkeiten | security-reviewer prüft, QA automatisiert |
+ 
+ ## Regeln
+@@ -23,4 +24,4 @@
+ 
+ ## Heute ausführbar
+ 
+-`python3 tools/check_foundation.py` prüft Agenten, Skills, Zuordnungen, Links, Isolation und den Guard. Produkttests gibt es noch nicht, weil es keinen Produktcode gibt.
++`python3 tests/guard/test_isolation_guard.py` testet den Guard und den registrierten Hook-Befehl. `python3 tools/check_foundation.py` führt ihn mit aus und prüft Agenten, Skills, Zuordnungen, Links, Isolation und den Guard. Produkttests gibt es noch nicht, weil es keinen Produktcode gibt.
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/process/RISKS_AND_OPEN_QUESTIONS.md ./docs/process/RISKS_AND_OPEN_QUESTIONS.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/process/RISKS_AND_OPEN_QUESTIONS.md	2026-12-24 10:07:37.017431594 +0000
++++ ./docs/process/RISKS_AND_OPEN_QUESTIONS.md	2026-12-24 11:00:26.334320136 +0000
+@@ -14,6 +14,9 @@
+ | R-08 | Datenschutzvorfall mit Wohnungsbildern | niedrig | sehr hoch | Security-Gates, Minimierung | 1 |
+ | R-09 | Agentenregeln werden nur teilweise technisch erzwungen | mittel | mittel | Guard, Checks, menschliche Freigabe | laufend |
+ | R-10 | Prüfagenten teilen blinde Flecken mit Autoren | mittel | mittel | menschliche Prüfung bei Kritischem | laufend |
++| R-11 | Videos üblicher Nutzer (Schwenks, Stabilisierung, wenig Parallaxe) reichen nicht | hoch | hoch | Benchmark, Aufnahmehilfe, ehrliche Ablehnung | 0/3 |
++| R-12 | GPU-Kosten und Laufzeit je Video zu hoch | hoch | hoch | Keyframe-Grenzen, Kontingente, Messung in P0 | 0 |
++| R-13 | Codec-Patente oder GPL-Build beim Video-Decoding | mittel | mittel | LGPL-Build, juristische Prüfung | 0 |
+ 
+ W = Wahrscheinlichkeit, A = Auswirkung (Einschätzung, nicht gemessen).
+ 
+@@ -33,4 +36,6 @@
+ | Q-10 | Kennzeichnungs- und Werberecht (KI-Bilder, Exposés) | Juristische Prüfung | P6 |
+ | Q-11 | Object-Storage für Selbstbetrieb und lokale Entwicklung (ohne MinIO) | platform | P1 |
+ | Q-13 | Zustimmung zu den vorgeschlagenen ADRs 0001, 0005, 0008, 0009, 0011 (die Lizenzregel aus 0011 gilt vorläufig bereits) | Mensch | Ende P0 |
++| Q-14 | Decoder-Build und vorläufige Video-Grenzen (vor dem Benchmark); endgültige Grenzen und H.264/HEVC-Patente | Messung, juristische Prüfung | P0 / P3 |
++| Q-15 | Darstellung von Teilergebnissen und unverbundenen Segmenten im Schema 1.0 | Lead, geometry | P1 |
+ | Q-12 | Lizenz dieses Repositories | Mensch | P1 |
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/product/PRODUCT_VISION.md ./docs/product/PRODUCT_VISION.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/product/PRODUCT_VISION.md	2026-12-24 10:07:37.018972563 +0000
++++ ./docs/product/PRODUCT_VISION.md	2026-12-24 10:52:29.967247390 +0000
+@@ -2,11 +2,11 @@
+ 
+ ## Kurzfassung
+ 
+-Eine KI-gestützte Plattform, die aus Grundrissen, Fotos und Raumscans ein **maßstäbliches, editierbares und in seiner Verlässlichkeit transparentes** Gebäudemodell erzeugt und darauf Innenraumgestaltung ermöglicht.
++Eine KI-gestützte Plattform, die aus Grundrissen, Fotos, Videos und Raumscans ein **maßstäbliches, editierbares und in seiner Verlässlichkeit transparentes** Gebäudemodell erzeugt und darauf Innenraumgestaltung ermöglicht.
+ 
+ ## Problem
+ 
+-- Immobilien liegen meist nur als Grundriss-Bild, PDF oder Fotosammlung vor.
++- Immobilien liegen meist nur als Grundriss-Bild, PDF, Fotosammlung oder kurzes Rundgang-Video vor.
+ - 3D-Modellierung von Hand ist teuer und langsam.
+ - Reine KI-Visualisierungen sehen überzeugend aus, sind aber geometrisch nicht belastbar.
+ 
+@@ -30,12 +30,15 @@
+ 1. 2D-Grundrisse (PDF, PNG, JPG)
+ 2. vorhandene Immobilienfotos
+ 3. geführte Smartphone-Aufnahmen
+-4. native Raumscans (iOS, später Android)
++4. Videoaufnahmen von Rundgängen (Upload)
++5. native Raumscans (iOS, später Android)
++
++Die Wege sind gleichwertig: Alle münden als prüfbarer Vorschlag in dasselbe Building Model. Gleichwertig heißt nicht gleich genau; die erreichbare Güte je Weg wird in Phase 0 gemessen.
+ 
+ ## Produktbereiche
+ 
+ - **Rekonstruktion:** Räume, Wände, Öffnungen, Maße; Zusammenführung mehrerer Quellen.
+-- **3D-Plattform:** editierbares Modell, 2D-Plan, Dollhouse, Rundgang, mehrere Etagen und Gebäude.
++- **3D-Plattform:** editierbares Modell, 2D-Plan, Dollhouse, begehbare virtuelle Besichtigung (aus dem Modell, nicht als Videowiedergabe), mehrere Etagen und Gebäude.
+ - **Interior Design:** eigene Kerndomäne; Möbel, Materialien, Licht, Varianten, Budget, KI-Gestaltung.
+ 
+ ## Nicht-Ziele (vorerst)
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/product/REQUIREMENTS.md ./docs/product/REQUIREMENTS.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/product/REQUIREMENTS.md	2026-12-24 10:07:37.020671025 +0000
++++ ./docs/product/REQUIREMENTS.md	2026-12-24 11:00:26.331960874 +0000
+@@ -17,6 +17,12 @@
+ | FR-07 | Fusion mehrerer Quellen ohne Überschreiben manueller Korrekturen; Konflikte sichtbar | M | 3 |
+ | FR-09 | 2D-Korrekturwerkzeug für erkannte Wände, Öffnungen und Maßstab mit Undo/Redo | M | 2 |
+ | FR-08 | Import nativer Raumscans | M | 7 |
++| FR-40 | Video-Upload (MP4, MOV; H.264, H.265/HEVC) mit Inhalts-, Größen-, Dauer- und Codecprüfung, wiederaufnehmbar | M | 3 |
++| FR-41 | Asynchrone Frame-Extraktion und Keyframe-Auswahl mit Erkennung von Duplikaten, Unschärfe und zu geringer Überlappung | M | 3 |
++| FR-42 | Rekonstruktion aus Video mit Kamerapfad; Ergebnis als Proposal im Building Model mit Herkunft (Video, Zeitbereich), Konfidenz und Maßstabsstatus | M | 3 |
++| FR-43 | Verständliche Rückmeldung bei unzureichenden Videos; Teilergebnisse werden als unvollständig gekennzeichnet | M | 3 |
++| FR-44 | Maßstab aus Referenzmaß, Grundriss oder geeigneten Sensordaten; ohne diese `uncalibrated` | M | 3 |
++| FR-45 | Fusion von Video mit Fotos und Grundriss ohne Überschreiben bestätigter Werte | M | 3 |
+ 
+ ### Modell, Editor, Darstellung
+ 
+@@ -66,3 +72,4 @@
+ | NFR-07 | Barrierearme Bedienung der 2D-/Verwaltungsoberflächen (WCAG 2.2 AA als Ziel) | Audit |
+ | NFR-08 | Deterministische Modelloperationen: gleiche Eingabe, gleicher Modell-Hash | Property-Tests |
+ | NFR-09 | Nur Abhängigkeiten und Modellgewichte mit geklärter kommerzieller Lizenz im Produkt | Lizenzprüfung als Gate |
++| NFR-10 | Video: Ton, Standort und Metadaten werden nur in der befristeten Quarantäne (≤ 24 h, ohne Backup) gehalten und nie in Projektdaten übernommen; bereinigte Videos sind jederzeit löschbar | Upload-, Spuren- und Löschtest |
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/reviews/2026-12-24-foundation-review.md ./docs/reviews/2026-12-24-foundation-review.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/docs/reviews/2026-12-24-foundation-review.md	2026-12-24 10:07:37.022575831 +0000
++++ ./docs/reviews/2026-12-24-foundation-review.md	2026-12-24 10:58:02.948878100 +0000
+@@ -45,3 +45,7 @@
+ - Die Rückfrageliste ist nicht vollständig; die Konfiguration ist keine Sandbox.
+ - `tools/check_foundation.py` läuft noch nicht in CI und erkennt keine inhaltlich leeren Dokumente.
+ - Rechtliche Aussagen, Fristen und mehrere Lizenzangaben (Belegstufe S oder U) sind nicht bestätigt.
++
++## Nachtrag (P0-001)
++
++Die Befunde oben bleiben unverändert stehen. Einordnung: Beide Prüfungen waren **modellintern und nicht unabhängig**. Die Abschlussprüfung vom 2026-12-24 fand fünf weitere Befundgruppen; Bearbeitung in [P0-001](../../work/items/P0-001-video-guard/report.md).
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/research/README.md ./research/README.md
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/research/README.md	2026-12-24 10:07:37.031836207 +0000
++++ ./research/README.md	2026-12-24 10:52:29.972989055 +0000
+@@ -5,3 +5,5 @@
+ - Besitzer: `immo-reconstruction-engineer`
+ - Beginn: Phase 0
+ - Status: leer, noch kein Code.
++
++Geplant für Phase 0: Video-Benchmark laut `docs/process/DEVELOPMENT_ROADMAP.md`.
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/tests/guard/test_isolation_guard.py ./tests/guard/test_isolation_guard.py
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/tests/guard/test_isolation_guard.py	1970-01-01 00:00:00.000000000 +0000
++++ ./tests/guard/test_isolation_guard.py	2026-12-24 11:05:54.913520367 +0000
+@@ -0,0 +1,518 @@
++#!/usr/bin/env python3
++"""Tests for the isolation guard (P0-001), run as a black box. Standard library only.
++
++Run: python3 -B tests/guard/test_isolation_guard.py
++Temporary copies are created under TMPDIR.
++"""
++import json
++import os
++import re
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[2]
++CLAUDE = ROOT / ".claude"
++GUARD_REL = Path("hooks") / "immo_isolation_guard.py"
++
++AGENTS = sorted(p.stem for p in (CLAUDE / "agents").glob("immo-*.md"))
++SKILLS = sorted(p.parent.name for p in (CLAUDE / "skills").glob("immo-*/SKILL.md"))
++CONFIG = json.loads((CLAUDE / "isolation.json").read_text(encoding="utf-8"))
++
++AGENT = "immo-qa-engineer"
++SKILL = "immo-geometry"
++SECRET = "sk-FAKE-SECRET-7f3a9c1e"
++SECRET_PATH = "/srv/private-marker/kunde-4711/.env"
++
++
++def agent(name, tool="Agent", **extra):
++    return {"tool_name": tool, "tool_input": {"subagent_type": name, **extra}}
++
++
++def skill(name, **extra):
++    return {"tool_name": "Skill", "tool_input": {"skill": name, **extra}}
++
++
++def manipulated(name):
++    """Variants of an allowed name; none of them may pass."""
++    return {
++        "upper": name.upper(),
++        "capitalised": name.capitalize(),
++        "leading space": " " + name,
++        "trailing space": name + " ",
++        "inner space": name.replace("-", " - ", 1),
++        "tab": name + "\t",
++        "leading slash": "/" + name,
++        "trailing slash": name + "/",
++        "plugin prefix": "plugin:" + name,
++        "own prefix": "immo:" + name,
++        "plugin suffix": name + ":run",
++        "cyrillic o": name.replace("o", "\u043e").replace("i", "\u0456").replace("e", "\u0435"),
++        "non-breaking hyphen": name.replace("-", "\u2011"),
++        "fullwidth": "".join(chr(ord(c) + 0xFEE0) if c.isalpha() else c for c in name),
++        "zero width": name + "\u200b",
++        "trailing newline": name + "\n",
++        "leading newline": "\n" + name,
++        "second line": name + "\nfork",
++        "carriage return": name + "\r",
++        "nul": name + "\x00",
++        "dot dot": "../" + name,
++        "dot slash": "./" + name,
++        "traversal": name + "/../fork",
++        "backslash": "..\\" + name,
++        "url encoded": "%2e%2e%2f" + name,
++        "file suffix": name + ".md",
++    }
++
++
++class Base(unittest.TestCase):
++    def run_guard(self, event, claude=CLAUDE, raw=None):
++        data = raw if raw is not None else json.dumps(event).encode()
++        return subprocess.run([sys.executable, "-I", "-B", str(claude / GUARD_REL)],
++                              input=data, capture_output=True, timeout=30)
++
++    def assert_allowed(self, event, **kw):
++        result = self.run_guard(event, **kw)
++        self.assertEqual(result.returncode, 0, f"{event!r}: {result.stderr!r}")
++        self.assertEqual((result.stdout, result.stderr), (b"", b""), repr(event))
++
++    def assert_blocked(self, event=None, **kw):
++        result = self.run_guard(event, **kw)
++        label = repr(kw.get("raw", event))[:200]
++        self.assertEqual(result.returncode, 2, f"{label}: {result.stderr!r}")
++        self.assertIn(b"immo_isolation_guard", result.stderr, label)
++        self.assertNotIn(b"Traceback", result.stderr, label)
++        return result
++
++
++class Allowed(Base):
++    def test_inventory_is_not_empty(self):
++        self.assertIn(AGENT, AGENTS)
++        self.assertIn(SKILL, SKILLS)
++        self.assertTrue(CONFIG["builtinAgents"] and CONFIG["builtinSkills"])
++
++    def test_every_project_agent(self):
++        for tool in ("Agent", "Task"):
++            for name in AGENTS:
++                with self.subTest(tool=tool, name=name):
++                    self.assert_allowed(agent(name, tool))
++
++    def test_every_project_skill(self):
++        for name in SKILLS:
++            with self.subTest(name=name):
++                self.assert_allowed(skill(name))
++
++    def test_every_listed_builtin(self):
++        for name in CONFIG["builtinAgents"]:
++            with self.subTest(agent=name):
++                self.assert_allowed(agent(name))
++        for name in CONFIG["builtinSkills"]:
++            with self.subTest(skill=name):
++                self.assert_allowed(skill(name))
++
++    def test_worktree_isolation(self):
++        self.assert_allowed(agent(AGENT, isolation="worktree"))
++
++    def test_additional_fields(self):
++        self.assert_allowed(agent(AGENT, prompt=SECRET, description=SECRET_PATH))
++        self.assert_allowed(skill(SKILL, args=SECRET))
++
++
++class BlockedIdentity(Base):
++    def test_missing_identity(self):
++        for tool in ("Agent", "Task", "Skill"):
++            with self.subTest(tool=tool):
++                self.assert_blocked({"tool_name": tool, "tool_input": {}})
++
++    def test_empty_and_non_string(self):
++        for value in ("", " ", None, True, False, 0, 1, 1.5, [], [AGENT], {}, {"name": AGENT}):
++            with self.subTest(value=value):
++                self.assert_blocked(agent(value))
++                self.assert_blocked(skill(value))
++
++    def test_unknown(self):
++        for name in ("other-project-qa", "immo-unknown", "immo-", "immo", "*", "immo-*", "..", "."):
++            with self.subTest(name=name):
++                self.assert_blocked(agent(name))
++                self.assert_blocked(skill(name))
++
++    def test_identity_in_wrong_field(self):
++        self.assert_blocked({"tool_name": "Agent", "tool_input": {"skill": AGENT}})
++        self.assert_blocked({"tool_name": "Agent", "tool_input": {"agent_type": AGENT}})
++        self.assert_blocked({"tool_name": "Skill", "tool_input": {"subagent_type": SKILL}})
++        self.assert_blocked({"tool_name": "Agent", "subagent_type": AGENT, "tool_input": {}})
++
++    def test_agents_and_skills_are_separate(self):
++        self.assert_blocked(agent(SKILL))
++        self.assert_blocked(skill(AGENT))
++
++    def test_manipulated_names(self):
++        cases = [(agent, AGENT), (skill, SKILL), (agent, CONFIG["builtinAgents"][0]),
++                 (skill, CONFIG["builtinSkills"][0])]
++        for make, name in cases:
++            for label, variant in manipulated(name).items():
++                if variant == name:
++                    continue
++                with self.subTest(kind=make.__name__, name=name, variant=label):
++                    self.assert_blocked(make(variant))
++
++    def test_path_manipulation(self):
++        for name in (str(CLAUDE / "agents" / f"{AGENT}.md"), f".claude/agents/{AGENT}",
++                     f"../../.claude/agents/{AGENT}", "/etc/passwd"):
++            with self.subTest(agent=name):
++                self.assert_blocked(agent(name))
++        for name in (str(CLAUDE / "skills" / SKILL), f".claude/skills/{SKILL}", f"{SKILL}/SKILL.md",
++                     f"../skills/{SKILL}"):
++            with self.subTest(skill=name):
++                self.assert_blocked(skill(name))
++
++    def test_unapproved_standard_agents(self):
++        for name in ("fork", "claude", "statusline-setup"):
++            with self.subTest(name=name):
++                self.assertNotIn(name, CONFIG["builtinAgents"])
++                self.assert_blocked(agent(name))
++
++    def test_unapproved_skills(self):
++        for name in ("update-config", "loop"):
++            with self.subTest(name=name):
++                self.assertNotIn(name, CONFIG["builtinSkills"])
++                self.assert_blocked(skill(name))
++
++    def test_isolation_values(self):
++        for value in ("remote", "Worktree", "worktree ", "", None, True, 0, [], ["worktree"], {}):
++            with self.subTest(value=value):
++                self.assert_blocked(agent(AGENT, isolation=value))
++                self.assert_blocked(agent(AGENT, "Task", isolation=value))
++
++
++class BlockedInput(Base):
++    def test_unparseable(self):
++        valid = json.dumps(agent(AGENT)).encode()
++        cases = {
++            "empty": b"", "whitespace": b"  \n", "text": b"kein json", "truncated": valid[:-2],
++            "trailing data": valid + b"{}", "two objects": valid + b"\n" + valid,
++            "single quotes": str(agent(AGENT)).encode(), "invalid utf-8": b"\xff\xfe\x00garbage",
++            "deep nesting": b"[" * 100_000,
++        }
++        for label, raw in cases.items():
++            with self.subTest(label):
++                self.assert_blocked(raw=raw)
++
++    def test_not_an_object(self):
++        for event in ([], [agent(AGENT)], "Agent", 1, True, None):
++            with self.subTest(event=event):
++                self.assert_blocked(raw=json.dumps(event).encode())
++
++    def test_tool_name(self):
++        self.assert_blocked({"tool_input": {"subagent_type": AGENT}})
++        for value in (None, "", "agent", "AGENT", "Agent ", "Agent\n", "Read", "Bash", "Agent|Skill",
++                      1, True, [], ["Agent"], {}):
++            with self.subTest(value=value):
++                self.assert_blocked({"tool_name": value, "tool_input": {"subagent_type": AGENT}})
++
++    def test_tool_input(self):
++        for tool in ("Agent", "Task", "Skill"):
++            with self.subTest(tool=tool, value="missing"):
++                self.assert_blocked({"tool_name": tool})
++            for value in (None, "", AGENT, 1, True, [], [{"subagent_type": AGENT}], [{"skill": SKILL}]):
++                with self.subTest(tool=tool, value=value):
++                    self.assert_blocked({"tool_name": tool, "tool_input": value})
++
++
++class NoEcho(Base):
++    def assert_silent_about(self, result):
++        output = result.stdout + result.stderr
++        for marker in (SECRET, SECRET_PATH, "private-marker", "kunde-4711", str(ROOT), str(CLAUDE)):
++            self.assertNotIn(marker.encode(), output)
++
++    def test_input_values_and_project_paths_are_not_printed(self):
++        both = SECRET + " " + SECRET_PATH
++        events = [
++            agent(both), skill(both), agent(SECRET_PATH), skill(SECRET),
++            agent(AGENT, isolation=both), agent("fork", prompt=both), skill("loop", args=both),
++            {"tool_name": both, "tool_input": {}}, {"tool_name": "Agent", "tool_input": both},
++            {"tool_name": "Agent", "tool_input": {both: both}}, [both],
++        ]
++        for event in events:
++            with self.subTest(event=event):
++                self.assert_silent_about(self.assert_blocked(event))
++        for raw in (both.encode(), b'{"tool_name": "' + both.encode(), b"\xff" + both.encode()):
++            with self.subTest(raw=raw):
++                self.assert_silent_about(self.assert_blocked(raw=raw))
++
++
++class CopyBase(Base):
++    """Works on a throw-away copy of .claude/; the real directory is never modified."""
++
++    def setUp(self):
++        temp = tempfile.TemporaryDirectory(prefix="immo-guard-")
++        self.addCleanup(temp.cleanup)
++        self.tmp = Path(temp.name).resolve()
++        self.project = self.tmp / "projekt mit leerzeichen $x"
++        self.claude = self.project / ".claude"
++        shutil.copytree(CLAUDE, self.claude, symlinks=True)
++
++
++class Tampered(CopyBase):
++    def blocked(self, event):
++        return self.assert_blocked(event, claude=self.claude)
++
++    def allowed(self, event):
++        self.assert_allowed(event, claude=self.claude)
++
++    def test_unmodified_copy_behaves_like_original(self):
++        self.allowed(agent(AGENT))
++        self.allowed(skill(SKILL))
++        self.blocked(agent("fork"))
++
++    def move_out_and_link(self, path):
++        target = self.tmp / ("outside-" + path.name)
++        path.rename(target)
++        path.symlink_to(target, target_is_directory=target.is_dir())
++
++    def test_symlinked_agent_file(self):
++        self.move_out_and_link(self.claude / "agents" / f"{AGENT}.md")
++        self.blocked(agent(AGENT))
++        self.allowed(agent("immo-web-engineer"))
++
++    def test_symlinked_agents_folder(self):
++        self.move_out_and_link(self.claude / "agents")
++        self.blocked(agent(AGENT))
++
++    def test_symlinked_skill_file(self):
++        self.move_out_and_link(self.claude / "skills" / SKILL / "SKILL.md")
++        self.blocked(skill(SKILL))
++
++    def test_symlinked_skill_folder(self):
++        self.move_out_and_link(self.claude / "skills" / SKILL)
++        self.blocked(skill(SKILL))
++
++    def test_symlinked_skills_root(self):
++        self.move_out_and_link(self.claude / "skills")
++        self.blocked(skill(SKILL))
++
++    def rename_in_frontmatter(self, path, old, new):
++        text = path.read_text(encoding="utf-8")
++        self.assertIn(f"name: {old}\n", text)
++        path.write_text(text.replace(f"name: {old}\n", f"name: {new}\n", 1), encoding="utf-8")
++
++    def test_agent_with_different_frontmatter_name(self):
++        for new in ("fremd-agent", "immo-web-engineer-x", "fork"):
++            with self.subTest(new=new):
++                path = self.claude / "agents" / f"{AGENT}.md"
++                shutil.copy(CLAUDE / "agents" / f"{AGENT}.md", path)
++                self.rename_in_frontmatter(path, AGENT, new)
++                self.blocked(agent(AGENT))
++                self.blocked(agent(new))
++
++    def test_skill_with_different_frontmatter_name(self):
++        self.rename_in_frontmatter(self.claude / "skills" / SKILL / "SKILL.md", SKILL, "loop")
++        self.blocked(skill(SKILL))
++        self.blocked(skill("loop"))
++
++    def test_duplicate_name_key(self):
++        cases = [(self.claude / "agents" / f"{AGENT}.md", AGENT, agent),
++                 (self.claude / "skills" / SKILL / "SKILL.md", SKILL, skill)]
++        for path, name, make in cases:
++            original = path.read_text(encoding="utf-8")
++            for second in ("name: fremd", f"name: {name}", "name : fremd", "name:"):
++                with self.subTest(name=name, second=second):
++                    path.write_text(original.replace(f"name: {name}\n", f"name: {name}\n{second}\n", 1),
++                                    encoding="utf-8")
++                    self.blocked(make(name))
++                    self.blocked(make("fremd"))
++
++    def test_symlinked_isolation_json(self):
++        self.move_out_and_link(self.claude / "isolation.json")
++        for event in (agent(AGENT), skill(SKILL), agent("Explore"), skill("code-review")):
++            with self.subTest(event=event):
++                self.blocked(event)
++
++    def test_agent_without_frontmatter(self):
++        (self.claude / "agents" / f"{AGENT}.md").write_text(f"name: {AGENT}\n", encoding="utf-8")
++        self.blocked(agent(AGENT))
++
++    def test_non_immo_definition_is_not_approved(self):
++        (self.claude / "agents" / "fremd.md").write_text("---\nname: fremd\n---\n", encoding="utf-8")
++        self.blocked(agent("fremd"))
++
++    def test_missing_isolation_json(self):
++        (self.claude / "isolation.json").unlink()
++        for event in (agent(AGENT), skill(SKILL), agent("Explore"), skill("code-review")):
++            with self.subTest(event=event):
++                result = self.blocked(event)
++                self.assertNotIn(str(self.project).encode(), result.stderr)
++
++    def test_broken_isolation_json(self):
++        broken = {
++            "empty": "", "syntax": "{", "list": "[]", "string": '"x"', "null": "null", "no keys": "{}",
++            "string value": '{"builtinAgents": "fork", "builtinSkills": "loop"}',
++            "object value": '{"builtinAgents": {"fork": 1}, "builtinSkills": {"loop": 1}}',
++            "non-string entry": '{"builtinAgents": [1], "builtinSkills": [null]}',
++            "empty entry": '{"builtinAgents": [""], "builtinSkills": [""]}',
++        }
++        for label, text in broken.items():
++            (self.claude / "isolation.json").write_text(text, encoding="utf-8")
++            with self.subTest(label):
++                for event in (agent(AGENT), skill(SKILL), agent("fork"), skill("loop")):
++                    self.blocked(event)
++
++
++class RegisteredCommand(CopyBase):
++    """Executes the command string from .claude/settings.json through the shell, as a hook would."""
++
++    def setUp(self):
++        super().setUp()
++        settings = json.loads((CLAUDE / "settings.json").read_text(encoding="utf-8"))
++        found = [(group.get("matcher", ""), hook) for group in settings["hooks"]["PreToolUse"]
++                 for hook in group["hooks"] if GUARD_REL.name in hook.get("command", "")]
++        self.assertEqual(len(found), 1, "guard must be registered exactly once")
++        self.matcher, hook = found[0]
++        self.hook_entry = hook
++        self.assertEqual(hook["type"], "command")
++        self.command = hook["command"]
++        self.shell = shutil.which("sh")
++        self.assertIsNotNone(self.shell)
++        self.cwd = self.tmp / "cwd"
++        self.cwd.mkdir()
++
++    def hook(self, event, project="copy", **env):
++        environment = {"PATH": os.environ["PATH"], **env}
++        if project == "copy":
++            environment["CLAUDE_PROJECT_DIR"] = str(self.project)
++        elif project is not None:
++            environment["CLAUDE_PROJECT_DIR"] = str(project)
++        return subprocess.run([self.shell, "-c", self.command], input=json.dumps(event).encode(),
++                              capture_output=True, env=environment, cwd=self.cwd, timeout=30)
++
++    def expect(self, code, event, **kw):
++        result = self.hook(event, **kw)
++        self.assertEqual(result.returncode, code, f"{event!r}: {result.stderr!r}")
++        return result
++
++    def test_timeout_blocks(self):
++        self.assertEqual(self.hook_entry.get("timeout"), 30)
++        self.assertEqual(self.hook_entry.get("onFailure"), "block")
++
++    def test_matcher_covers_guarded_tools(self):
++        for tool in ("Agent", "Task", "Skill"):
++            self.assertIsNotNone(re.fullmatch(self.matcher, tool), tool)
++
++    def test_allowed_and_forbidden_in_real_project(self):
++        self.expect(0, agent(AGENT), project=ROOT)
++        self.expect(0, skill(SKILL), project=ROOT)
++        self.expect(2, agent("fork"), project=ROOT)
++        self.expect(2, skill("loop"), project=ROOT)
++
++    def test_allowed_and_forbidden_in_path_with_spaces(self):
++        self.expect(0, agent(AGENT))
++        self.expect(2, agent("claude"))
++
++    def test_without_python3_in_path(self):
++        empty = self.tmp / "empty-path"
++        empty.mkdir()
++        for event in (agent(AGENT), agent("fork")):
++            self.expect(2, event, PATH=str(empty))
++
++    def test_missing_guard_file(self):
++        (self.claude / GUARD_REL).unlink()
++        for event in (agent(AGENT), agent("fork")):
++            self.expect(2, event)
++
++    def test_missing_guard_file_prints_no_absolute_path(self):
++        (self.claude / GUARD_REL).unlink()
++        result = self.expect(2, agent(SECRET, prompt=SECRET_PATH))
++        output = result.stdout + result.stderr
++        self.assertIn(b"immo_isolation_guard", result.stderr)
++        for marker in (str(self.tmp), str(self.project), str(ROOT), ".claude/hooks", SECRET, SECRET_PATH):
++            self.assertNotIn(marker.encode(), output)
++
++    def test_guard_with_syntax_error_or_crash(self):
++        for source in ("def (:\n", "raise RuntimeError\n", "import sys\nsys.exit(1)\n"):
++            (self.claude / GUARD_REL).write_text(source, encoding="utf-8")
++            with self.subTest(source=source):
++                self.expect(2, agent(AGENT))
++
++    def test_project_dir_unset_or_empty(self):
++        for project in (None, ""):
++            with self.subTest(project=project):
++                self.expect(2, agent(AGENT), project=project)
++
++    def plant(self, folder):
++        marker = self.tmp / "imported"
++        (folder / "json.py").write_text(
++            f"open({str(marker)!r}, 'w').close()\nraise SystemExit(0)\n", encoding="utf-8")
++        return marker
++
++    def test_planted_json_module_is_not_imported(self):
++        markers = [self.plant(self.claude / "hooks"), self.plant(self.cwd)]
++        for env in ({}, {"PYTHONPATH": str(self.claude / "hooks")}):
++            with self.subTest(env=env):
++                self.expect(2, agent("fork"), **env)
++                self.expect(0, agent(AGENT), **env)
++                self.assertFalse(any(m.exists() for m in markers))
++
++    def test_control_planted_module_would_win_without_isolation_flag(self):
++        marker = self.plant(self.claude / "hooks")
++        result = subprocess.run([sys.executable, "-B", str(self.claude / GUARD_REL)],
++                                input=json.dumps(agent("fork")).encode(), capture_output=True,
++                                env={"PATH": os.environ["PATH"]}, cwd=self.cwd, timeout=30)
++        self.assertTrue(marker.exists(), "control ineffective: planted module was not picked up")
++        self.assertEqual(result.returncode, 0)
++
++
++class Permissions(unittest.TestCase):
++    """Configuration protection declared in .claude/settings.json (checked as text, not enforced here)."""
++
++    REQUIRED_ASK = (
++        "Edit(.claude/**)", "Edit(/.claude/**)", "Edit(/**/.claude/**)",
++        "Edit(/CLAUDE.md)", "Edit(/**/CLAUDE.md)", "Edit(/**/CLAUDE.local.md)",
++        "Edit(/.mcp.json)", "Edit(/tools/**)", "Edit(/tests/guard/**)",
++    )
++
++    GIT_ASK = (
++        "Bash(git commit:*)", "Bash(git push:*)", "Bash(git -C * commit *)", "Bash(git -C * push *)",
++    )
++    REQUIRED_DENY = (
++        "Bash(git push --force:*)", "Bash(git push -f:*)",
++        "Read(.env)", "Read(.env.*)", "Read(**/.env)", "Read(**/.env.*)",
++    )
++
++    def setUp(self):
++        self.permissions = json.loads((CLAUDE / "settings.json").read_text(encoding="utf-8"))["permissions"]
++
++    def test_configuration_paths_require_confirmation(self):
++        missing = [rule for rule in self.REQUIRED_ASK if rule not in self.permissions.get("ask", [])]
++        self.assertEqual(missing, [], "missing in permissions.ask")
++
++    def test_git_commit_and_push_require_confirmation(self):
++        missing = [rule for rule in self.GIT_ASK if rule not in self.permissions.get("ask", [])]
++        self.assertEqual(missing, [], "missing in permissions.ask")
++
++    def test_force_push_and_env_files_are_denied(self):
++        missing = [rule for rule in self.REQUIRED_DENY if rule not in self.permissions.get("deny", [])]
++        self.assertEqual(missing, [], "missing in permissions.deny")
++
++    def test_no_write_path_rules(self):
++        for key in ("allow", "ask", "deny"):
++            with self.subTest(key=key):
++                found = [rule for rule in self.permissions.get(key, []) if rule.startswith("Write(")]
++                self.assertEqual(found, [], "Claude Code does not evaluate Write(path) rules")
++
++
++class Documentation(unittest.TestCase):
++    def test_every_approved_builtin_is_documented(self):
++        text = (ROOT / "docs" / "agentic" / "RESOURCE_ISOLATION.md").read_text(encoding="utf-8")
++        match = re.search(r"^## Zulässige Aufrufe\n(.*?)(?=^## |\Z)", text, re.M | re.S)
++        self.assertIsNotNone(match, "section 'Zulässige Aufrufe' is missing")
++        documented = set(re.findall(r"`([^`\n]+)`", match.group(1)))
++        for key in ("builtinAgents", "builtinSkills"):
++            with self.subTest(key=key):
++                self.assertEqual([name for name in CONFIG[key] if name not in documented], [])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff -ruN -x .git -x P0-001-video-guard -x __pycache__ /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/tools/check_foundation.py ./tools/check_foundation.py
+--- /tmp/claude-0/s/586875273210/scratchpad/baseline-p0-001/tools/check_foundation.py	2026-12-24 10:07:37.039053758 +0000
++++ ./tools/check_foundation.py	2026-12-24 11:05:54.914865149 +0000
+@@ -74,6 +74,16 @@
+ files = [p for p in ROOT.rglob("*") if ".git" not in p.relative_to(ROOT).parts]
+ for path in files:
+     check(not path.is_symlink(), f"Symlink nicht erlaubt: {path}")
++check(not (CLAUDE / "commands").exists(), ".claude/commands/ nicht erlaubt")
++for path in files:
++    shown = path.relative_to(ROOT)
++    if path.is_file() and path.is_relative_to(CLAUDE / "agents"):
++        check(path.parent == CLAUDE / "agents", f"{shown}: Datei in Unterordner von .claude/agents/")
++    if path.is_dir() and path.name.lower() == ".claude":
++        check(path == CLAUDE, f"{shown}: weiteres Verzeichnis .claude")
++    if path.name.lower() == "skill.md":
++        check(path.name == "SKILL.md" and path.parent.parent == CLAUDE / "skills"
++              and path.parent.name.startswith("immo-"), f"{shown}: Skill außerhalb .claude/skills/immo-*/SKILL.md")
+ check(not (ROOT / ".gitmodules").exists(), "Submodule nicht erlaubt")
+ check(not (ROOT / ".mcp.json").exists(), ".mcp.json vorhanden: Isolation neu prüfen")
+ 
+@@ -90,24 +100,14 @@
+                   f"{path.relative_to(ROOT)}: toter oder externer Link {target}")
+ 
+ json.loads(read(CLAUDE / "settings.json"))
+-guard = CLAUDE / "hooks" / "immo_isolation_guard.py"
+-cases = [
+-    ({"tool_name": "Agent", "tool_input": {"subagent_type": "immo-qa-engineer"}}, 0),
+-    ({"tool_name": "Agent", "tool_input": {"subagent_type": "other-project-qa"}}, 2),
+-    ({"tool_name": "Agent", "tool_input": {}}, 0),
+-    ({"tool_name": "Skill", "tool_input": {"skill": "immo-geometry"}}, 0),
+-    ({"tool_name": "Skill", "tool_input": {"skill": "other:deploy"}}, 2),
+-    ({"tool_name": "Skill", "tool_input": {"skill": "code-review"}}, 0),
+-    ({"tool_name": "Read", "tool_input": {}}, 0),
+-    ({"tool_name": "Agent", "tool_input": {"subagent_type": "fork"}}, 2),
+-    (None, 2),
+-]
+-for event, expected in cases:
+-    data = "kein json" if event is None else json.dumps(event)
+-    code = subprocess.run([sys.executable, "-B", str(guard)], input=data, text=True, capture_output=True).returncode
+-    check(code == expected, f"Guard: {data} ergab {code}, erwartet {expected}")
++tests = ROOT / "tests" / "guard" / "test_isolation_guard.py"
++result = subprocess.run([sys.executable, "-B", str(tests)], capture_output=True, text=True)
++ran = re.search(r"^Ran (\d+) tests?", result.stderr, re.M)
++check(result.returncode == 0 and bool(ran) and int(ran.group(1)) > 0,
++      f"Guard-Tests fehlgeschlagen (python3 -B {tests.relative_to(ROOT)}):\n{result.stderr[-3000:]}")
+ 
+ for message in errors:
+     print("FEHLER:", message)
+-print(f"{len(agents)} Agenten, {len(skills)} Skills, {len(cases)} Guard-Fälle, {len(errors)} Fehler")
++print(f"{len(agents)} Agenten, {len(skills)} Skills, "
++      f"{ran.group(1) if ran else 0} Guard-Tests, {len(errors)} Fehler")
+ sys.exit(1 if errors else 0)

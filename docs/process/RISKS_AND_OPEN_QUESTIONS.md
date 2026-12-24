@@ -1,0 +1,41 @@
+# Risiken und offene Fragen
+
+## Risiken
+
+| ID | Risiko | W | A | Gegenmaßnahme | Phase |
+|---|---|---|---|---|---|
+| R-01 | Vorhandene Exposéfotos reichen nicht für Geometrie | hoch | hoch | Erwartung im Produkt begrenzen; Grundriss als Gerüst | 0 |
+| R-02 | Keine kommerziell nutzbaren Trainingsdaten für Grundrisse | hoch | hoch | Datenbeschaffung und Annotation früh planen | 0 |
+| R-03 | Beste Vision-Modelle nicht lizenzfähig | mittel | hoch | Lizenz-Gate, Alternativen parallel messen | 0 |
+| R-04 | Nutzer halten Schätzungen für Aufmaß | mittel | hoch | Herkunft, Konfidenz, Haftungshinweise | 1 |
+| R-05 | GPU- und LLM-Kosten tragen das Preismodell nicht | mittel | hoch | Kosten in P0 messen, Kontingente | 0/8 |
+| R-06 | Android deutlich schwächer als iOS | hoch | mittel | getrennte Zusagen | 7 |
+| R-07 | Umfang zu groß für die Kapazität | hoch | hoch | Phasen mit Go/No-Go; zuerst Grundriss → Editor | alle |
+| R-08 | Datenschutzvorfall mit Wohnungsbildern | niedrig | sehr hoch | Security-Gates, Minimierung | 1 |
+| R-09 | Agentenregeln werden nur teilweise technisch erzwungen | mittel | mittel | Guard, Checks, menschliche Freigabe | laufend |
+| R-10 | Prüfagenten teilen blinde Flecken mit Autoren | mittel | mittel | menschliche Prüfung bei Kritischem | laufend |
+| R-11 | Videos üblicher Nutzer (Schwenks, Stabilisierung, wenig Parallaxe) reichen nicht | hoch | hoch | Benchmark, Aufnahmehilfe, ehrliche Ablehnung | 0/3 |
+| R-12 | GPU-Kosten und Laufzeit je Video zu hoch | hoch | hoch | Keyframe-Grenzen, Kontingente, Messung in P0 | 0 |
+| R-13 | Codec-Patente oder GPL-Build beim Video-Decoding | mittel | mittel | LGPL-Build, juristische Prüfung | 0 |
+
+W = Wahrscheinlichkeit, A = Auswirkung (Einschätzung, nicht gemessen).
+
+## Offene Fragen
+
+| ID | Frage | Braucht | bis |
+|---|---|---|---|
+| Q-01 | Erste Zielgruppe und Markt (DE/EU)? | Mensch | P0 |
+| Q-02 | Team, Budget, Zeitrahmen? | Mensch | P0 |
+| Q-03 | Cloud- und GPU-Anbieter, Datenresidenz? | Mensch, Lead | P0 |
+| Q-04 | Dachschrägen, Bögen, Split-Level in Schema 1.0? | Lead, geometry | P1 |
+| Q-05 | Vorrang automatischer Quellen bei Konflikt | Messung | P3 |
+| Q-06 | Beschaffung, Speicherort und Versionierung von Testdaten mit Ground Truth und Rechten (Git und Cloud-Container ungeeignet) | Mensch | P0 |
+| Q-07 | Cross-Plattform-UI für Nicht-Capture-Teile der Apps? | Lead | P7 |
+| Q-08 | LLM- und Bildanbieter, Budget je Entwurf | Messung, Mensch | P6 |
+| Q-09 | Identity-Provider | Lead | P1 |
+| Q-10 | Kennzeichnungs- und Werberecht (KI-Bilder, Exposés) | Juristische Prüfung | P6 |
+| Q-11 | Object-Storage für Selbstbetrieb und lokale Entwicklung (ohne MinIO) | platform | P1 |
+| Q-13 | Zustimmung zu den vorgeschlagenen ADRs 0001, 0005, 0008, 0009, 0011 (die Lizenzregel aus 0011 gilt vorläufig bereits) | Mensch | Ende P0 |
+| Q-14 | Decoder-Build und vorläufige Video-Grenzen (vor dem Benchmark); endgültige Grenzen und H.264/HEVC-Patente | Messung, juristische Prüfung | P0 / P3 |
+| Q-15 | Darstellung von Teilergebnissen und unverbundenen Segmenten im Schema 1.0 | Lead, geometry | P1 |
+| Q-12 | Lizenz dieses Repositories | Mensch | P1 |
