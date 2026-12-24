@@ -33,7 +33,7 @@ flowchart TB
 Nur das Backend greift auf Datenbank und Queue zu. Worker holen Arbeit über eine interne, nicht öffentlich erreichbare API:
 
 1. `claim`: Worker authentifiziert sich mit einer Identität je Queue-Typ und erhält Job, Lease, Job-Token und signierte URLs nur für diesen Job.
-2. `heartbeat`: verlängert die Lease; die Antwort meldet einen Abbruchwunsch.
+2. `heartbeat`: verlängert die Lease; die Antwort meldet einen Abbruchwunsch. `heartbeat` liefert dabei neue signierte URLs (Gültigkeit höchstens 5 Minuten).
 3. `complete` oder `fail`: Ergebnis wird validiert; bei abgelaufener Lease verworfen.
 
 Schutz gegen einen kompromittierten Worker: höchstens so viele gleichzeitige Leases wie seine Kapazität, kurzlebige und widerrufbare Worker-Identität, Protokoll und Alarm bei auffälliger `claim`-Rate. Ein Test belegt die Begrenzung.
@@ -58,14 +58,14 @@ Module greifen nur über öffentliche Schnittstellen aufeinander zu.
 
 ## Video-Ingest
 
-`assets` nimmt Videos mehrteilig direkt in den Object Storage (Quarantäne). Ein CPU-Worker prüft und transkodiert in der Sandbox (ohne Ton und Standortdaten) und erzeugt Keyframes; ein GPU-Worker rekonstruiert; `reconstruction` legt Kandidat und Proposal an. Jeder Schritt ist ein eigener idempotenter Job, damit ein Fehler nicht das ganze Video neu verarbeitet. Details: [RECONSTRUCTION_ARCHITECTURE.md](RECONSTRUCTION_ARCHITECTURE.md).
+`assets` nimmt Videos mehrteilig direkt in den Object Storage (Quarantäne). Ein CPU-Worker prüft und bereinigt in der Sandbox (ohne Ton und Standortdaten) und erzeugt Keyframes; ein GPU-Worker rekonstruiert; `reconstruction` legt Kandidat und Proposal an. Jeder Schritt ist ein eigener idempotenter Job, damit ein Fehler nicht das ganze Video neu verarbeitet. Details: [RECONSTRUCTION_ARCHITECTURE.md](RECONSTRUCTION_ARCHITECTURE.md).
 
 ## Web-App und responsive UX
 
 - Zustände getrennt: Serverzustand, Editorzustand (Operationen, Undo/Redo), Ansicht.
 - 2D-Plan, Dollhouse und Rundgang sind Ansichten desselben Modells.
-- Smartphone: ansehen, kommentieren, Fotos und Videos hochladen, Möbel grob anordnen. Präzise Geometriebearbeitung ist Desktop-Funktion.
-- Rendering: WebGL2 als Basis, WebGPU optional; Meshes clientseitig aus dem Modell, große Assets als glTF mit LOD.
+- Smartphone: ansehen, Fotos und Videos hochladen, Möbel grob anordnen (Kommentieren ist offen, Q-20). Präzise Geometriebearbeitung ist Desktop-Funktion.
+- Rendering: WebGL2 als Basis, WebGPU optional; Meshes clientseitig aus dem Modell, große Assets als glTF mit LOD. Das gilt für Owner und Editoren; Viewer und Linkempfänger erhalten serverseitig erzeugte Objekte.
 
 ## API
 
@@ -80,7 +80,9 @@ Vier unabhängige Achsen: API-Version, Modellschema, Revisionen (Gebäude, Desig
 
 ## Freigaben
 
-`projects` verwaltet Freigaben als Positivliste einzelner abgeleiteter Objekte eines Stands. Auslieferung nur nach serverseitiger Prüfung; Original-Video-Upload und Quellvideo sind nie Teil eines Freigabelinks, das bereinigte Quellvideo hat einen getrennten Vorgang. Regeln: [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md), Abschnitt Freigaben.
+`projects` verwaltet Freigaben als Positivliste einzelner abgeleiteter Objekte eines Stands. Empfänger erhalten nie das Building Model selbst, sondern eine serverseitig erzeugte, von Quellangaben bereinigte Darstellung (z. B. glTF). Auslieferung nur nach serverseitiger Prüfung; Original-Video-Upload und Quellvideo sind nie Teil eines Freigabelinks, das bereinigte Quellvideo hat einen getrennten Vorgang. Regeln: [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md), Abschnitt Freigaben.
+
+Vorschauen, Texturvarianten und Bereinigungsstatus verantwortet das Modul `assets` mit einem CPU-Worker in der Sandbox. Viewer erhalten nur serverseitig erzeugte, freigegebene Objekte, nie das Building Model; die Positivliste führt `projects`. Originaldateien und Fototexturen liefert die API nur rollenabhängig aus: serverseitige Vorschau bzw. bereinigte Variante ([SECURITY_PRIVACY.md](SECURITY_PRIVACY.md), Abschnitte Rechtematrix und Fototexturen; nicht implementiert).
 
 ## Export
 

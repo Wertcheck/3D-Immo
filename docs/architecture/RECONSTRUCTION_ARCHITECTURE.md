@@ -47,7 +47,7 @@ Video nutzt denselben Pipeline-Vertrag und endet wie alle Wege in einem Proposal
 
 ```mermaid
 flowchart LR
-  U[Upload] --> Q[Quarantäne und Prüfung] --> T[Transkodieren ohne Ton und Standort] --> K[Frames und Keyframes] --> P[Posen und Trajektorie] --> D[Tiefe / MVS] --> G[Ebenen und Elemente] --> C[Kandidat mit Qualität] --> R[Proposal]
+  U[Upload] --> Q[Quarantäne und Prüfung] --> T[Bereinigen ohne Ton und Standort] --> K[Frames und Keyframes] --> P[Posen und Trajektorie] --> D[Tiefe / MVS] --> G[Ebenen und Elemente] --> C[Kandidat mit Qualität] --> R[Proposal]
 ```
 
 ### Upload und Verarbeitung
@@ -59,9 +59,9 @@ Grenzen sind **Vorschläge** und in Phase 0 zu prüfen.
 | Container, Codecs | MP4, MOV mit H.264 oder H.265/HEVC (8 und 10 Bit); andere abgelehnt, WebM/VP9 und AV1 offen |
 | Grenzen | ≤ 4 GB, ≤ 10 min je Datei, ≤ 4096 × 2160, ≤ 60 fps; mehrere Clips je Projekt |
 | Upload | mehrteilig, wiederaufnehmbar, Prüfsumme; Verarbeitung nur als Job |
-| Zeit und Metadaten | Zeitstempel je Frame aus dem Stream (variable Bildrate beachten), Rotation, Auflösung, Brennweite falls vorhanden |
+| Zeit und Metadaten | Positivliste technischer Felder: Zeitstempel je Frame (variable Bildrate beachten), Rotation, Auflösung, Bildrate, Farbraum, Brennweite falls vorhanden. Alles andere wird verworfen |
 | Farbe | HDR wird beim Frame-Export auf SDR abgebildet |
-| Bereinigung | bevorzugt Stream-Copy nur der Videospur (keine Neukodierung, Zeitstempel bleiben); Brennweite wird vorher ins Manifest übernommen |
+| Bereinigung | bevorzugt Stream-Copy nur der Videospur (keine Neukodierung, Zeitstempel bleiben); wo das nicht geht, Neukodierung in ein in Phase 0 festgelegtes Format eines LGPL-Builds (Q-14) |
 
 - **Frame-Extraktion:** nur nach bestandener Prüfung, in der Sandbox.
 - **Keyframes:** Auswahl nach Schärfe, Bewegung und Überlappung; Duplikate und Standbilder verwerfen; Obergrenze je Raum und Video.
@@ -86,7 +86,7 @@ Editierbares Modell, daraus 2D-Grundriss, Dollhouse und begehbare Besichtigung. 
 
 - Zuordnung von Elementen über räumliche Nähe und Typ, Ausrichtung über vom Nutzer bestätigbare Ankerpunkte.
 - Vorrangregeln aus [BUILDING_MODEL.md](BUILDING_MODEL.md); Abweichung über Toleranz → `Conflict`, keine stille Mittelung.
-- Erneute Läufe erzeugen Proposals und fassen bestätigte Werte nicht an.
+- Erneute Läufe erzeugen Proposals und fassen weder bestätigte noch manuelle Werte noch bewusste Löschungen an (Invariante 6 in [BUILDING_MODEL.md](BUILDING_MODEL.md)).
 
 ## Qualität und Unsicherheit
 

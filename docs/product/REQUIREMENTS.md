@@ -1,6 +1,6 @@
 # Anforderungen
 
-Priorität: **M** = Muss, **S** = Soll, **K** = Kann. Phase siehe [Roadmap](../process/DEVELOPMENT_ROADMAP.md).
+Priorität: **M** = Muss, **S** = Soll, **K** = Kann; **(vorgeschlagen)** = noch ohne Produktfreigabe (Q-23). Phase siehe [Roadmap](../process/DEVELOPMENT_ROADMAP.md).
 
 ## Funktional
 
@@ -29,6 +29,7 @@ Priorität: **M** = Muss, **S** = Soll, **K** = Kann. Phase siehe [Roadmap](../p
 | ID | Anforderung | Prio | Phase |
 |---|---|---|---|
 | FR-10 | Versioniertes Building Model mit Gebäude, Etagen, Räumen, Wänden, Öffnungen, Materialien, Maßen | M | 1 |
+| FR-18 | Herkunft, Konfidenz und Maßstabsstatus je Element sichtbar; Werte und Maße durch den Nutzer bestätigbar | M (vorgeschlagen) | 2 |
 | FR-11 | Manuelle Geometriekorrektur mit Undo/Redo | M | 4 |
 | FR-12 | 2D-Grundrissansicht | M | 1 (lesend), 4 (editierend) |
 | FR-13 | 3D-Dollhouse | M | 4 |
@@ -57,7 +58,8 @@ Priorität: **M** = Muss, **S** = Soll, **K** = Kann. Phase siehe [Roadmap](../p
 |---|---|---|---|
 | FR-30 | Benutzer, Organisationen, Projekte, Rollen (Owner, Editor, Viewer) | M | 1 |
 | FR-31 | Freigabelinks mit Ablauf und Widerruf, nur für einzeln ausgewählte abgeleitete Inhalte (3D-Modell, Besichtigung, Renderings, Grundrisse); nie Original-Video-Upload oder Quellvideo | S | 4 |
-| FR-46 | Freigabe des bereinigten Quellvideos nur als separater, ausdrücklich autorisierter, befristeter und widerrufbarer Vorgang | K | 4 |
+| FR-46 | Freigabe des bereinigten Quellvideos nur als separater, ausdrücklich autorisierter, befristeter und widerrufbarer Vorgang; autorisieren und widerrufen ausschließlich der Owner | K | 4 |
+| FR-47 | Unkenntlichmachung von Gesichtern und lesbaren Dokumenten; ohne wirksame Unkenntlichmachung keine Freigabe foto- oder videobasierter Inhalte; Keyframes, die als Beleg bleiben, werden schon bei Erzeugung unkenntlich gemacht | M (vorgeschlagen) | 3 (Keyframes), 4 (Freigaben) |
 | FR-32 | Abrechnung, Kontingente | M | 8 |
 
 ## Nicht-funktional

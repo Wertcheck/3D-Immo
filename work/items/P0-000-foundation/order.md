@@ -1,6 +1,6 @@
 # P0-000: Projektfundament
 
-- Status: in-review
+- Status: done
 - Rolle: immo-lead-architect (Hauptsitzung)
 - Phase: 0
 
@@ -22,3 +22,6 @@ Technisches und organisatorisches Fundament einer KI-gestützten Immobilien-3D- 
 
 ## Erlaubte Schreibpfade
 Gesamtes Repository. Keine Commits, kein Push.
+
+## Nachtrag (2026-12-24, P0-003)
+Der Stand wurde nach ausdrücklicher Nutzerfreigabe als `da6ce56` committet; der Status war seitdem überholt. Prüfbefunde und ihre Behebung: `../P0-001-video-guard/` und folgende Aufträge.

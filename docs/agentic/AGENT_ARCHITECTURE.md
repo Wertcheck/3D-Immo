@@ -24,8 +24,8 @@ flowchart TB
 | `immo-qa-engineer` | Kern | QA, Testautomatisierung und Performance. | tests/, tools/ | schreibend |
 | `immo-architecture-reviewer` | Kern | Independent Architecture & Code Review. | keine (nur lesend) | nur lesend |
 | `immo-security-reviewer` | Kern (bei sicherheitsrelevanten Änderungen Pflicht) | Security und Privacy. | keine (nur lesend) | nur lesend |
-| `immo-reconstruction-engineer` | Bei Bedarf (Phase 0, 2, 3) | Computer Vision, AI Engineering und 3D-Rekonstruktion. | services/workers/, research/ | schreibend |
-| `immo-interior-engineer` | Bei Bedarf (Phase 5, 6; Spike in Phase 0) | Interior Design Engine und AI Interior Design. | packages/interior-engine/ | schreibend |
+| `immo-reconstruction-engineer` | Bei Bedarf (Phase 0, 2, 3) | Computer Vision, AI Engineering und 3D-Rekonstruktion. | services/workers/ (ohne design/), research/ | schreibend |
+| `immo-interior-engineer` | Bei Bedarf (Phase 5, 6; Spike in Phase 0) | Interior Design Engine und AI Interior Design. | packages/interior-engine/, services/workers/design/ | schreibend |
 | `immo-mobile-engineer` | Bei Bedarf (Phase 7; Spikes in Phase 0) | Mobile Engineering und AR. | apps/mobile/ | schreibend |
 
 "Kern" heißt: Teil jedes normalen Arbeitsablaufs. Agenten sind keine dauerlaufenden Prozesse; jeder Aufruf startet eine eigene Instanz mit eigenem Kontext.

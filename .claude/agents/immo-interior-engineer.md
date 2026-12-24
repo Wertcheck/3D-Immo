@@ -9,7 +9,7 @@ skills:
 # immo-interior-engineer
 
 **Aktivierung:** Bei Bedarf (Phase 5, 6; Spike in Phase 0)
-**Schreibbereich:** packages/interior-engine/
+**Schreibbereich:** packages/interior-engine/, services/workers/design/
 
 ## Rolle
 

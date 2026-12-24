@@ -26,6 +26,8 @@ tools/                     Prüfskripte
 
 ## Fundament prüfen
 
+Voraussetzung: Python 3 (mindestens 3.10; getestet mit 3.13), keine weiteren Pakete. Optional zur Fehlersuche, falls vorhanden: `ruff check --no-cache --select E9,F tools tests .claude/hooks` (nur Syntax- und Logikfehler; eine verbindliche Regelauswahl folgt mit dem Tooling in Phase 1). Produktumgebung (Datenbank, Web, Worker) entsteht mit Phase 0/1.
+
 ```
 python3 tools/check_foundation.py
 ```

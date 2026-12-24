@@ -22,7 +22,7 @@ Keine Lizenzfallen in einem kommerziellen SaaS.
 
 ## Ergebnisse
 
-- Registereintrag mit `erlaubt`, `nur Forschung`, `verboten`, `ungeklärt`
+- Registereintrag mit `erlaubt`, `Auflagen`, `nur Forschung`, `verboten`, `ungeklärt`
 
 ## Qualitätskriterien
 

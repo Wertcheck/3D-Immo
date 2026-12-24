@@ -28,3 +28,7 @@ Rolle `immo-architecture-reviewer`, getrennte Instanz, nur Lesewerkzeuge, **mode
 ## Nicht geprüft
 
 Tests und Prüfskript, Guard und Berechtigungen, Lizenz- und Rechtsaussagen, Git-Zustand, Vollständigkeit des Diffs.
+
+## Nachtrag des Leads (2026-12-24, nicht Teil des Prüfberichts)
+
+A-02 wurde durch P0-002 erledigt. Die übrigen offenen Befunde gelten weiter.

@@ -26,3 +26,7 @@ Zum Laufzeitauszug: passt zu den Tabellen, hat aber weder Zeitstempel noch Prüf
 ## Nicht geprüft
 
 Ausführung von Tests und Prüfskript, Claude-Code-Dokumentation, Git-Zustand, erneute Lektüre des Diffs.
+
+## Nachtrag des Leads (2026-12-24, nicht Teil des Prüfberichts)
+
+N-1 wurde durch P0-002 erledigt. Die übrigen offenen Befunde gelten weiter.

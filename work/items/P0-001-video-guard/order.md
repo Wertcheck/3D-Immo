@@ -1,6 +1,6 @@
 # P0-001: Video-Eingabeweg und Härtung der Isolation
 
-- Status: in-review
+- Status: done (Nutzerfreigabe zum Commit; offene Punkte im Abschlussvermerk)
 - Rolle: immo-lead-architect (Umsetzung Doku und `.claude/`), immo-qa-engineer (Tests)
 - Phase: 0
 - Abhängig von: P0-000
@@ -25,6 +25,18 @@ Kein Produktcode, keine Installation, kein Build, kein Commit oder Push, keine g
 5. Tests ausgeführt; Architektur- und Security-Prüfung durch getrennte, nur lesende Instanzen.
 
 ## Prüfungen
-- [ ] QA
-- [ ] Architektur-Review
-- [ ] Security-Review (Pflicht: ja, Uploads und Konfiguration)
+- [x] QA: PASS (Guard)
+- [x] Architektur-Review: PASS WITH FINDINGS (modellintern)
+- [x] Security-Review: PASS WITH FINDINGS, kein Veto (modellintern; Pflicht: ja, Uploads und Konfiguration)
+
+## Abschlussvermerk (2026-12-24)
+Gesamtstatus **PASS WITH FINDINGS**. Commit und Push nach ausdrücklicher Nutzerfreigabe: `da6ce56` auf `ccr-bc837712-gba0od`.
+
+Offen aus diesem Auftrag (Details in den Prüfberichten):
+- Architektur, niedrig: A-04, A-07, A-08, N-01, N-02.
+- Security, niedrig: N-2 (vermuteter Worktree-Fehlalarm), Restpunkt zu S-5.
+- Risiko aus S-3: Die Netzfreigabe der Cloud-Umgebung enthält projektfremd wirkende Hosts.
+- NOT VERIFIED: Rückfragen und Hook in interaktiver oder `auto`-Sitzung, `timeout`/`onFailure`, fehlendes `python3` innerhalb von Claude Code, Start aus Unterverzeichnis, Änderung von `CLAUDE.md`, Windows.
+- Beide Prüfungen waren modellintern und **nicht unabhängig**.
+
+Durch P0-002 erledigt: A-02 und Security-N-1.

@@ -41,7 +41,7 @@ Alles andere endet mit Exit 2: fehlende, leere, unbekannte oder abweichend gesch
 
 ## Schutz der Konfiguration
 
-Rückfrage vor Änderungen an `.claude/**` (auch in Unterverzeichnissen), `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `tools/**`, `tests/guard/**`, außerdem vor Commit, Push, `SendMessage`, `Workflow` und den aufgelisteten Werkzeugen für Sitzungen, Routinen, Repositories, Umgebungen und Rechnerordner.
+Rückfrage vor Änderungen an `.claude/**` (auch in Unterverzeichnissen), `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `tools/**`, `tests/guard/**`, außerdem vor Commit und Push (nur übliche Schreibweisen, siehe Grenzen), `SendMessage`, `Workflow` und den aufgelisteten Werkzeugen für Sitzungen, Routinen, Repositories, Umgebungen und Rechnerordner.
 
 `Edit(...)`-Regeln gelten für alle Werkzeuge, die Dateien ändern, also auch `Write`. `Write(pfad)`-Regeln wertet Claude Code laut Dokumentation nicht aus, deshalb gibt es keine. `/pfad` ist am Projektverzeichnis verankert, ein Pfad ohne `/` am aktuellen Arbeitsverzeichnis.
 

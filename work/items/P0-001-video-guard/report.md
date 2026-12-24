@@ -67,3 +67,7 @@ Kritisch 0, hoch 0, mittel 0, niedrig wie oben (Details in den Prüfberichten). 
 ## Verlauf
 
 Mehrere Neustarts des Arbeitsprozesses haben einzelne Werkzeugaufrufe verworfen; sie wurden am Dateistand geprüft und wiederholt. Die frischen Sitzungen nutzten ein eigenes Konfigurationsverzeichnis im Scratchpad; globale Einstellungen wurden nicht geändert. Kein Commit, Push oder andere Git-Mutation; keine Installation, kein Build.
+
+## Nachtrag (2026-12-24, nach Abschluss)
+
+Der Bericht oben beschreibt den Stand vor dem Commit. Seitdem: A-02 und Security-N-1 wurden durch P0-002 erledigt; der Stand wurde nach Nutzerfreigabe als `da6ce56` committet und gepusht, das Risiko "ohne Commit geht der Stand verloren" entfällt. Alle übrigen offenen Punkte und Risiken gelten weiter (`order.md`, Abschlussvermerk).

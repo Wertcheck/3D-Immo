@@ -4,7 +4,7 @@ Status: Plan. Umsetzung ab Phase 7; Machbarkeits-Spikes in Phase 0. Entscheidung
 
 ## Stufen
 
-1. **Responsive Web (ab Phase 1):** ansehen, leichte Bearbeitung, Foto- und Video-Upload über die Kamera-Funktion des Browsers (ohne Sensordaten, daher ohne eigenen Maßstab).
+1. **Responsive Web (ab Phase 1):** ansehen, leichte Bearbeitung; ab Phase 3 Foto- und Video-Upload über die Kamera-Funktion des Browsers (ohne Sensordaten, daher ohne eigenen Maßstab).
 2. **Native Capture-Apps (Phase 7):** Raumscan, geführte Aufnahme, Offline, Upload-Wiederaufnahme.
 3. **Weitere native Funktionen:** AR-Vorschau von Möbeln (später).
 

@@ -28,7 +28,7 @@ W = Wahrscheinlichkeit, A = Auswirkung (Einschätzung, nicht gemessen).
 | Q-02 | Team, Budget, Zeitrahmen? | Mensch | P0 |
 | Q-03 | Cloud- und GPU-Anbieter, Datenresidenz? | Mensch, Lead | P0 |
 | Q-04 | Dachschrägen, Bögen, Split-Level in Schema 1.0? | Lead, geometry | P1 |
-| Q-05 | Vorrang automatischer Quellen bei Konflikt | Messung | P3 |
+| Q-05 | Vorrang automatischer Quellen bei Konflikt | Messung | P0 (Toleranzen), P3 (Rangfolge) |
 | Q-06 | Beschaffung, Speicherort und Versionierung von Testdaten mit Ground Truth und Rechten (Git und Cloud-Container ungeeignet) | Mensch | P0 |
 | Q-07 | Cross-Plattform-UI für Nicht-Capture-Teile der Apps? | Lead | P7 |
 | Q-08 | LLM- und Bildanbieter, Budget je Entwurf | Messung, Mensch | P6 |
@@ -38,4 +38,12 @@ W = Wahrscheinlichkeit, A = Auswirkung (Einschätzung, nicht gemessen).
 | Q-13 | Zustimmung zu den vorgeschlagenen ADRs 0001, 0005, 0008, 0009, 0011 (die Lizenzregel aus 0011 gilt vorläufig bereits) | Mensch | Ende P0 |
 | Q-14 | Decoder-Build und vorläufige Video-Grenzen (vor dem Benchmark); endgültige Grenzen und H.264/HEVC-Patente | Messung, juristische Prüfung | P0 / P3 |
 | Q-15 | Darstellung von Teilergebnissen und unverbundenen Segmenten im Schema 1.0 | Lead, geometry | P1 |
+| Q-16 | Entschieden: Originale und Vorschau, Viewer-Zugriff, Rollen je Organisation, Quellvideo-Wiedergabe nur Owner. Offen: übrige Vorschlagszeilen der Rechtematrix, wer für Viewer freigibt | Nutzer | P1 |
+| Q-17 | Enden Freigabelinks, wenn ihr Ersteller ausscheidet oder die Rolle verliert? | Nutzer | P4 |
+| Q-18 | Höchstlaufzeit von Standard- und Quellvideo-Freigaben | Nutzer, Security | P4 |
+| Q-19 | Gütekriterium und Restrisiko der Unkenntlichmachung | Nutzer, Messung, Jurist | P3 |
+| Q-20 | Kommentieren als Funktion aufnehmen oder streichen | Nutzer | P4 |
+| Q-21 | Vollständige Foto-Messmethodik samt aller Werte freigeben (Roadmap), darunter: Raum zählt nur bei lauter Treffern oder schon bei zugeordneten Wänden | Nutzer | P0, vor der ersten Messung |
+| Q-22 | Auch Vorschauen von Originalen für Editoren bereinigen? Vorläufige Texturregel bestätigen | Nutzer | P3 |
+| Q-23 | FR-18 und FR-47 als Muss-Anforderungen freigeben | Nutzer | P1 (FR-18), P3 (FR-47) |
 | Q-12 | Lizenz dieses Repositories | Mensch | P1 |

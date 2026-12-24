@@ -9,12 +9,13 @@ DesignProject
 └── Variant (Name, buildingRevisionId, Budgetrahmen)
     └── RoomDesign (spaceId)
         ├── FurnitureInstance  (assetRef, Position, Rotation, Parameter, locked)
-        ├── SurfaceOverride    (spaceId+wallId+side | slabId, materialRef)
+        ├── SurfaceOverride    (spaceId + (wallId+side | slabId), materialRef)
         ├── LightFixture       (assetRef, Position, Lichtstrom, Farbtemperatur)
         └── Group / Anker      (z. B. Sofa + Tisch + Teppich)
 ```
 
 - Eigene Revisionen, unabhängig vom Building Model.
+- Umstellen auf eine neue `buildingRevisionId` ist eine ausdrückliche Operation: Verweise werden per ID übernommen, alle Platzierungen neu geprüft, ungültige oder verwaiste markiert.
 - Ein `SurfaceOverride` ist Gestaltungswunsch und ändert das Bestandsmaterial im Building Model nicht.
 - Vorher-Nachher = Vergleich zweier Varianten oder Variante gegen Bestand, aus derselben Kameraposition.
 

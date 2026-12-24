@@ -26,7 +26,7 @@ Kleine Änderungen (Tippfehler, reine Doku ohne Entscheidung) dürfen Stufe 2 un
 - Parallel nur bei disjunkten Schreibpfaden **und** stabilem Vertrag (API, Modellschema).
 - Verträge (Schema, OpenAPI, Capture-Format) werden zuerst festgelegt, dann parallel implementiert.
 - Höchstens drei schreibende Agenten gleichzeitig; Prüfer beliebig.
-- Schreiben zwei Agenten parallel, arbeitet jeder in einem eigenen Worktree unter diesem Repository. Ohne ersten Commit gibt es keine Worktrees: Bis dahin schreibt nur ein Agent zur Zeit.
+- Schreiben zwei Agenten parallel, arbeitet jeder in einem eigenen Worktree unter diesem Repository. Worktrees setzen einen Commit voraus (vorhanden seit `da6ce56`) und enthalten nur committete Stände; bei uncommitteten Änderungen schreibt nur ein Agent zur Zeit.
 - Rückführung: Der Agent lässt die Änderungen im Worktree; nach Prüfung überträgt der Lead sie als Diff in den Arbeitsbranch. Bei Konflikt geht der Auftrag zurück.
 
 ## Pfadbesitz
@@ -37,7 +37,8 @@ Kleine Änderungen (Tippfehler, reine Doku ohne Entscheidung) dürfen Stufe 2 un
 | `services/api/`, `infra/` | platform-engineer |
 | `packages/building-model/`, `packages/geometry/` | geometry-engineer |
 | `apps/web/` | web-engineer |
-| `services/workers/`, `research/` | reconstruction-engineer |
+| `services/workers/` (ohne `design/`), `research/` | reconstruction-engineer |
+| `services/workers/design/` | interior-engineer |
 | `packages/interior-engine/` | interior-engineer |
 | `apps/mobile/` | mobile-engineer |
 | `tests/`, `tools/` | qa-engineer |

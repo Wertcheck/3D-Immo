@@ -74,6 +74,9 @@ Bewusst einfach in `0.1`: gerade Wände, senkrecht, konstante Dicke. Bögen, Dac
 - `verification`: `unverified`, `user_confirmed`, `measured`. Nur Nutzeraktionen setzen die beiden letzten.
 - Ohne Maßstab: die Etage trägt `scaleStatus = uncalibrated`; Maße werden nicht in Metern ausgewiesen, Budget- und Möbelpassungsfunktionen sind gesperrt.
 
+- Nur bei Werten, die der Nutzer selbst eingibt oder ändert, setzt die Operation `method` `manual` bzw. `user_measurement` und `verification` `user_confirmed` (bei Messung `measured`); vom Nutzer Gelöschtes erhält einen Löschvermerk (`Deletion`: Element-ID, Typ, letzte Geometrie, Herkunft, Nutzer, Zeitpunkt), der über Revisionen erhalten bleibt. Bestätigen (`ConfirmMeasurement`) setzt nur `verification`. `CalibrateScale` und mittelbare Änderungen behalten `method` und `verification` der umgerechneten Werte; nur das Referenzmaß wird `user_measurement`.
+- **Quellen** sind eigene Einträge (`Source`: id, Art, Status `active`/`deleted`). Eine gelöschte Quelle bleibt als Eintrag ohne Inhalt bestehen, damit `sourceId` auflösbar bleibt (Anzeige `gelöschte Quelle`).
+
 **Bestätigte Maße** werden als `Measurement` gespeichert. Die Geometrie muss sie innerhalb der Toleranz erfüllen; abgeleitete Längen ersetzen sie nie.
 
 Vorrang bei Konflikt, in zwei Stufen:
@@ -81,16 +84,22 @@ Vorrang bei Konflikt, in zwei Stufen:
 1. Verifikation: `measured` > `user_confirmed` > `unverified`.
 2. Bei gleicher Verifikation die Methode: `user_measurement` > `manual` > `device_scan` > `floorplan_annotation` > `photogrammetry` = `floorplan_extraction` > `ai_estimate` > `default_assumption`.
 
-Gleichrang oder Abweichung über Toleranz erzeugt einen `Conflict`-Eintrag statt stiller Mittelung. Die Rangfolge automatischer Quellen ist eine Hypothese (Q-05).
+Weichen Werte über die Toleranz ab, entsteht ein `Conflict`-Eintrag statt stiller Mittelung, unabhängig vom Rang; bei Gleichrang entscheidet der Nutzer. Gleiche Werte erzeugen keinen Konflikt. Die Toleranz für Maße steht am `Measurement`; für rein automatische Werte wird sie je Feld in Phase 0 festgelegt (Q-05). Die Rangfolge automatischer Quellen ist eine Hypothese (Q-05).
 
-**Unkalibriert:** Der Maßstab gilt je Etage (`Level.scaleStatus`). Koordinaten sind dann Ganzzahlen in Zeicheneinheiten ohne Längenbedeutung. `CalibrateScale(levelId, Referenzmaß)` (nur Nutzer) skaliert die Etage auf Millimeter und legt das Referenzmaß als `Measurement` an. Die Kalibrierung ist wiederholbar; bestätigte Maße, die danach nicht mehr passen, werden `superseded` und müssen neu bestätigt werden.
+**Unkalibriert:** Der Maßstab gilt je Etage (`Level.scaleStatus`). Koordinaten sind dann Ganzzahlen in Zeicheneinheiten ohne Längenbedeutung. `CalibrateScale(levelId | candidateId, Referenzmaß)` (nur Nutzer) skaliert die Etage oder den noch nicht übernommenen Kandidaten auf Millimeter und legt das Referenzmaß als `Measurement` an. Die Kalibrierung ist wiederholbar; bestätigte Maße, die danach nicht mehr passen, werden `superseded` und müssen neu bestätigt werden.
 
 ## Versionierung
 
 - Eine **Revision** ist ein unveränderlicher Snapshot plus die Operationen seit der Vorgängerrevision.
 - Operationen: z. B. `AddWall`, `MoveNode`, `SetOpeningWidth`, `MergeSpaces`, `ConfirmMeasurement`. Jede hat Autor (`user`, `pipeline`, `assistant`) und Basisrevision.
 - Schreiben mit veralteter Basisrevision wird abgewiesen (optimistische Sperre). Echtzeit-Kollaboration ist kein Ziel von Phase 1.
-- Pipelines und KI schreiben nur **Vorschläge** (`Proposal` = Liste von Operationen). Übernahme ist immer eine Nutzeraktion, auch bei der Erstrekonstruktion (dann als Ganzes möglich).
+- Pipelines und KI schreiben nur **Vorschläge** (`Proposal` = Liste von Operationen). Übernahme ist immer eine Nutzeraktion, auch bei der Erstrekonstruktion (dann als Ganzes möglich). Übernommene Operationen behalten ihren Autor (`pipeline`/`assistant`), der übernehmende Nutzer wird zusätzlich vermerkt; Invariante 6 gilt also weiter.
+- `Proposal`: id, Basisrevision, Operationen, Autor, Quellen, Status (`open`/`accepted`/`partially_accepted`/`rejected`/`stale`). Ist die Basisrevision veraltet, wird gegen den aktuellen Stand neu geprüft; unzulässige Operationen werden nicht übernommen.
+- `Conflict`: id, Art (`value`/`existence`), betroffenes Element und Feld, konkurrierende Werte mit Herkunft, Status (`open`/`resolved`). Bis zur Auflösung gilt der bestehende Stand. Neue Elemente aus einem Lauf werden per Typ und räumlicher Nähe gegen Löschvermerke geprüft, weil ihre IDs abweichen können; ein Treffer ist ein Konflikt der Art `existence`.
+- `ResolveConflict` (nur Nutzeraktion): wählt einen Wert oder die Existenz; der gewählte Wert behält seine Herkunft und wird mindestens `user_confirmed` (`measured` bleibt).
+- Undo und Wiederherstellen erzeugen eine neue Revision, die Werte samt Herkunft, Verifikation und Löschvermerken zurücksetzt.
+- Den Autor einer Operation leitet die API beim Erzeugen aus der authentifizierten Identität ab; Angaben von Client oder Worker werden ignoriert. Bei der Übernahme eines Proposals bleibt er erhalten.
+- Ein Proposal mit anderem Maßstab als die Ziel-Etage (z. B. unkalibriertes Videosegment) wird erst nach Ausrichtung und Kalibrierung des Kandidaten übernommen.
 - Schemaversion steht in jedem Dokument; Migrationen sind vorwärts gerichtet und getestet.
 
 ## Invarianten (automatisiert zu prüfen)
@@ -100,7 +109,7 @@ Gleichrang oder Abweichung über Toleranz erzeugt einen `Conflict`-Eintrag statt
 3. Äußere und innere Ringe jedes Raumpolygons sind einfach; Räume überlappen sich je Level nicht.
 4. Alle Referenzen sind auflösbar; IDs sind stabil über Revisionen.
 5. Jedes Maß hat Herkunft.
-6. Operationen mit Autor `assistant` oder `pipeline` dürfen verifizierte Werte weder ändern noch verifizierte Elemente löschen, auch nicht mittelbar: Verletzt das Ergebnis ein bestätigtes `Measurement`, wird die Operation abgewiesen.
+6. Operationen mit Autor `assistant` oder `pipeline` dürfen weder verifizierte Werte noch Werte mit `method` `manual` oder `user_measurement` ändern, solche Elemente nicht löschen und vom Nutzer gelöschte Elemente nicht stillschweigend neu anlegen (stattdessen `Conflict`). Das gilt auch mittelbar: Würde das Verschieben eines Knotens eine manuell gesetzte Öffnung mitbewegen, entsteht ein `Conflict`. Außerdem gilt: Verletzt das Ergebnis ein bestätigtes `Measurement`, wird die Operation abgewiesen.
 7. Verletzt eine Nutzeroperation ein bestätigtes Maß, braucht sie eine ausdrückliche Bestätigung; das Maß erhält dann den Status `superseded`.
 
 ## Abgrenzung zum Interior Scene Graph
@@ -109,4 +118,4 @@ Der Scene Graph referenziert `buildingRevisionId` und bauliche Entitäten per ID
 
 ## Austauschformate
 
-IFC ist Export-/Importziel, nicht internes Modell (zu komplex für Editor und Rekonstruktion). glTF dient der Darstellung. Mapping-Verluste werden pro Format dokumentiert.
+IFC ist Export-/Importziel, nicht internes Modell (zu komplex für Editor und Rekonstruktion). glTF dient der Darstellung. Mapping-Verluste werden pro Format dokumentiert. Unkalibrierte Etagen: glTF-Export gesperrt (glTF ist metrisch); PDF/SVG nur ohne Maßangaben und mit Hinweis.

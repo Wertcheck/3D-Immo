@@ -1,6 +1,6 @@
 .env
 .env.*
-!.env.example
+# Vorlage ohne Werte heißt env.example (ohne Punkt); .env* bleibt für Agenten gesperrt
 __pycache__/
 *.pyc
 .venv/

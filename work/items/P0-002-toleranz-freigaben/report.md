@@ -30,3 +30,29 @@ Die 250 mm waren nur in der Roadmap festgelegt; Anforderungen und Rekonstruktion
 
 ## Vorschläge, die eine Entscheidung des Nutzers brauchen
 Rollen (Links: Owner und Editor; Quellvideo: nur Owner), signierte URLs höchstens 5 Minuten, FR-46 als Kann-Anforderung.
+
+## Nachtrag (2026-12-24): Entscheidungen und Commit
+
+Die oben als Vorschlag geführten Rollen, die URL-Gültigkeit und die Einstufung von FR-46 sind nach Angabe des Nutzers beschlossen (`order.md`). Die Empfehlung wurde durch eine ausdrückliche Nutzerfreigabe zum Commit und Push ergänzt.
+
+### Selbst erneut verifiziert (nach dem Commit)
+- Branch `ccr-bc837712-gba0od`, HEAD `da6ce56b97b4018c41c7df28d89a67fc642f7b37`, 93 Dateien im Commit.
+- `git ls-remote origin` (Repository `Wertcheck/3D-Immo`): der Branch steht auf demselben Commit.
+- Arbeitsbaum vor diesem Nachtrag ohne Änderungen.
+- Suche auf HEAD nach gängigen Schlüsselmustern und der E-Mail-Kennung des Nutzers: keine Treffer (keine vollständige Geheimnisprüfung).
+
+### Aus dem Abschlussbericht zum Commit übernommen
+- Vor dem Commit: Konsistenzprüfer 0 Fehler, 51 Guard-Tests bestanden, Schlüsselwort- und E-Mail-Suche ohne Treffer.
+- Push erfolgreich. Git warnte dabei: `expected 'acknowledgments', received 'packfile'` / `push negotiation failed; proceeding anyway` (Repository zuvor leer).
+- Kein Pull Request erstellt.
+
+## Nachtrag (2026-12-24): Stand nach der Angleichung
+
+Ersetzt folgende überholte Aussagen weiter oben:
+- "Offen (niedrig)", Punkt 2: Das Kriterium "Viewer kann Links weder erstellen noch widerrufen" steht jetzt in der Roadmap (Phase 4). Der Test ist nicht implementiert und nicht ausgeführt; er ist vor der Produktfreigabe verpflichtend.
+- "Vorschläge, die eine Entscheidung des Nutzers brauchen": erledigt. Die Punkte sind beschlossen und in `docs/architecture/SECURITY_PRIVACY.md` übernommen.
+
+Prüfung der Angleichung: Architektur und Security jeweils PASS WITH FINDINGS, kein Veto, modellintern und nicht unabhängig. Ein mittlerer Befund (Exporte fehlten in Regel 5) wurde behoben und nachgeprüft. Weiter offen sind die in `order.md` genannten Punkte. Noch kein Commit.
+
+## Nachtrag (2026-12-24, P0-003)
+Der Widerruf der Quellvideo-Freigabe ist entschieden (nur Owner). Stand der offenen Punkte: `order.md`, letzter Nachtrag, und `../P0-003-fundament-haertung/report.md`.

@@ -9,7 +9,7 @@ skills:
 # immo-reconstruction-engineer
 
 **Aktivierung:** Bei Bedarf (Phase 0, 2, 3)
-**Schreibbereich:** services/workers/, research/
+**Schreibbereich:** services/workers/ (ohne design/), research/
 
 ## Rolle
 

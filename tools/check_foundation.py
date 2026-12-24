@@ -66,12 +66,43 @@ for name, path in skills.items():
         for agent, used in agent_skills.items():
             check(name not in used or dependency in used, f"{agent}: {name} braucht {dependency}")
 
+READ_ONLY_TOOLS = {"Read", "Grep", "Glob", "Skill"}
 for name in ("immo-architecture-reviewer", "immo-security-reviewer"):
-    tools = re.search(r"^tools: (.*)$", read(agents[name]), re.M) if name in agents else None
-    check(bool(tools) and not {"Edit", "Write", "Bash", "Agent"} & set(tools.group(1).split(", ")),
-          f"{name}: muss nur lesend sein")
+    head = frontmatter(agents[name]) if name in agents else ""
+    # Genau eine einzeilige tools-Zeile im Frontmatter; ohne sie erbt ein Agent alle Werkzeuge.
+    keys = re.findall(r"""^["']?tools["']?[ \t]*:""", head, re.MULTILINE)
+    line = re.search(r"^tools: (.+)$(?!\n[ \t])", head, re.MULTILINE)
+    check(len(keys) == 1 and bool(line) and {t.strip() for t in line.group(1).split(",")} <= READ_ONLY_TOOLS,
+          f"{name}: muss nur lesend sein (tools-Zeile nur mit {', '.join(sorted(READ_ONLY_TOOLS))})")
 
-files = [p for p in ROOT.rglob("*") if ".git" not in p.relative_to(ROOT).parts]
+def linked_path(file: Path, prefix: str = "") -> Path | None:
+    """Pfad aus einer Git-Verweisdatei (regulär, kein Symlink), relativ zu ihrem Ordner aufgelöst."""
+    if file.is_symlink() or not file.is_file():
+        return None
+    try:
+        text = read(file).rstrip("\r\n")
+        return (file.parent / text.removeprefix(prefix)).resolve() if text.startswith(prefix) else None
+    except (OSError, ValueError):
+        return None
+
+
+def registered_worktree(folder: Path, registry: Path) -> bool:
+    """Git führt den Ordner unter registry und verweist von dort auf dessen .git zurück."""
+    dotgit = folder / ".git"
+    entry = linked_path(dotgit, "gitdir: ")
+    return (not folder.is_symlink() and entry is not None and entry.is_dir() and entry.parent == registry
+            and linked_path(entry / "gitdir") == dotgit.resolve())
+
+
+# Registrierte Worktrees dieses Repositories sind eigene Arbeitsstände; ihr Inhalt wird hier nicht geprüft.
+# In einem Worktree ist .git eine Datei; das gemeinsame Git-Verzeichnis nennt dann dessen Datei commondir.
+git_dir = ROOT / ".git" if (ROOT / ".git").is_dir() else linked_path(ROOT / ".git", "gitdir: ")
+worktrees = []
+if git_dir is not None:
+    registry = (linked_path(git_dir / "commondir") or git_dir.resolve()) / "worktrees"
+    worktrees = [p for p in (CLAUDE / "worktrees").glob("*") if registered_worktree(p, registry)]
+files = [p for p in ROOT.rglob("*") if ".git" not in p.relative_to(ROOT).parts
+         and not any(w in p.parents for w in worktrees)]
 for path in files:
     check(not path.is_symlink(), f"Symlink nicht erlaubt: {path}")
 check(not (CLAUDE / "commands").exists(), ".claude/commands/ nicht erlaubt")
