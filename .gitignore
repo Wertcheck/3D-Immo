@@ -16,3 +16,6 @@ research/outputs/
 *.ckpt
 *.safetensors
 *.pt
+.hypothesis/
+.pytest_cache/
+.mypy_cache/

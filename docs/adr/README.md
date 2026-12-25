@@ -17,3 +17,4 @@ Neue ADRs nach [Vorlage](0000-template.md), Ablauf im Skill `immo-architecture-d
 | [0011](0011-license-policy.md) | Lizenz-Gate für Code, Gewichte, Daten und Assets | Vorgeschlagen |
 | [0012](0012-isolated-agentic-architecture.md) | Eigenständige Agenten- und Skill-Architektur | Angenommen |
 | [0013](0013-video-input.md) | Video als gleichwertiger Eingabeweg | Angenommen |
+| [0014](0014-element-identity-across-runs.md) | Wiedererkennung gelöschter Elemente über Läufe | Vorgeschlagen |

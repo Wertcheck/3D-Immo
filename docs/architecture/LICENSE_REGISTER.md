@@ -38,3 +38,13 @@ Status: `erlaubt` · `Auflagen` · `nur Forschung` · `verboten` · `ungeklärt`
 | MinIO CE | AGPL-3.0, Repo archiviert 2026-04-25 | verboten (nicht gepflegt) | P | github.com/minio/minio |
 | Redis ≥ 8 | RSALv2 / SSPLv1 / AGPLv3 | vermeiden | P | github.com/redis/redis |
 | Valkey | BSD-3 | erlaubt | P | github.com/valkey-io/valkey |
+| Pydantic 2.13.5 mit pydantic-core, annotated-types, typing-inspection | MIT | erlaubt | P (Paketmetadaten) | pypi.org/project/pydantic |
+| typing-extensions 4.16 | PSF-2.0 | erlaubt | P (Paketmetadaten) | pypi.org/project/typing-extensions |
+| pytest 9.1.1, mypy 2.3.1 samt MIT/BSD/Apache-Abhängigkeiten (nur Entwicklung) | MIT, BSD-2, Apache-2.0 | erlaubt | P (Paketmetadaten) | pypi.org |
+| Hypothesis 6.178, pathspec 1.1 (nur Entwicklung) | MPL-2.0 | Auflagen: nicht ausliefern, Dateien nicht ändern | P (Paketmetadaten) | pypi.org |
+| FastAPI 0.168 mit Starlette, Uvicorn, anyio, h11, click, idna, annotated-doc | MIT, BSD-3 | erlaubt | P (Paketmetadaten) | pypi.org/project/fastapi |
+| asyncpg 0.32 | Apache-2.0 | erlaubt | P (Paketmetadaten) | pypi.org/project/asyncpg |
+| PyJWT 2.15, cryptography 51 mit cffi, pycparser | MIT, Apache-2.0/BSD-3, MIT-0 | erlaubt | P (Paketmetadaten) | pypi.org |
+| httpx 0.29, httpcore (Tests) | BSD-3 | erlaubt | P (Paketmetadaten) | pypi.org/project/httpx |
+| certifi (Abhängigkeit von httpx) | MPL-2.0 | Auflagen: unverändert lassen | P (Paketmetadaten) | pypi.org/project/certifi |
+| PostgreSQL 16 | PostgreSQL License | erlaubt | U (nicht nachgelesen) | postgresql.org |
