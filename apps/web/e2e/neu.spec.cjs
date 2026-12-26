@@ -1,0 +1,186 @@
+// Neue Funktionen aus P4-004; ältere Server kennen sie nicht, dann bleibt die Oberfläche ruhig
+const { test, expect, signIn, client, building, panel, shot, samplePlan, loseAnswer } = require('./help.cjs')
+const real = process.env.E2E_REAL === '1'
+
+const furnished = async (page, person) => {
+  const call = await client(person)
+  const { building: b, seed } = await building(call)
+  const variant = await call('POST', `/v1/buildings/${b.id}/variants`, { name: 'Entwurf' })
+  const spaceId = seed.spaces.find((s) => s.name === 'Wohnzimmer').id
+  const { operations } = await call('POST', `/v1/variants/${variant.id}/suggest`, { spaceId, wishes: {} })
+  await call('POST', `/v1/variants/${variant.id}/operations`, { baseRevision: 0, operations, assistantProposal: true })
+  await signIn(page, person)
+  await page.goto(`/#/b/${b.id}/einrichten`)
+  await expect(page.locator('.piece').first()).toBeVisible()
+  const state = async () => (await call('GET', `/v1/variants/${variant.id}`)).variant
+  return { call, b, variant, state, old: (await call.raw('PATCH', `/v1/variants/${variant.id}`, { name: 'Entwurf' })).status === 405 }
+}
+const manage = async (page, action) => {
+  await page.getByLabel('Variante verwalten').click()
+  await page.getByRole('button', { name: action, exact: true }).click()
+}
+
+test('Variante umbenennen und früheren Stand zurückholen', async ({ page, person }) => {
+  const { state, old } = await furnished(page, person)
+  test.skip(old, 'der Server kennt den Verlauf noch nicht')
+  await manage(page, 'Umbenennen')
+  await page.getByLabel('Name').fill('Hell und offen')
+  await page.getByRole('button', { name: 'Speichern' }).click()
+  await expect(page.getByLabel('Variante', { exact: true }).locator('option:checked')).toHaveText('Hell und offen')
+  const pieces = await page.locator('.piece').count()
+  await manage(page, 'Frühere Stände')
+  await expect(page.getByText('Stand 1: Vorschlag übernommen')).toBeVisible()
+  await expect(page.getByText(/von Ihnen/).first()).toBeVisible()
+  await shot(page, 'n1-verlauf')
+  await page.getByRole('button', { name: 'Stand 0 zurückholen' }).click()
+  await expect(page.getByText('Früherer Stand zurückgeholt')).toBeVisible()
+  await expect(page.locator('.piece')).toHaveCount(0)
+  expect([(await state()).revision, (await state()).name]).toEqual([2, 'Hell und offen'])
+  // auch das lässt sich zurücknehmen
+  await page.getByRole('button', { name: 'Rückgängig' }).click()
+  await expect(page.locator('.piece')).toHaveCount(pieces)
+  await manage(page, 'Frühere Stände')
+  await expect(page.getByText('Stand 2: Stand 0 zurückgeholt')).toBeVisible()
+})
+
+test('Ohne die neuen Routen: verständliche Hinweise statt Fehlern', async ({ page, person }) => {
+  const { state } = await furnished(page, person)
+  const unknown = (status) => (r) => r.fulfill({ status, contentType: 'application/problem+json', json: { type: 'about:blank', title: 'x', status, detail: status === 404 ? 'Not Found' : 'Method Not Allowed' } })
+  await page.route('**/variants/*/revisions*', unknown(404))
+  await page.route(/\/v1\/variants\/[^/]+$/, (r) => (r.request().method() === 'PATCH' ? unknown(405)(r) : r.continue()))
+  await manage(page, 'Frühere Stände')
+  await expect(page.getByRole('heading', { name: 'Noch kein Verlauf' })).toBeVisible()
+  await page.getByRole('button', { name: 'Schließen' }).click()
+  await manage(page, 'Umbenennen')
+  await page.getByLabel('Name').fill('Anders')
+  await page.getByRole('button', { name: 'Speichern' }).click()
+  await expect(page.getByText('Umbenennen geht auf diesem Server noch nicht.')).toBeVisible()
+  expect((await state()).name).toBe('Entwurf')
+})
+
+test('Etage löschen und zurückholen', async ({ page, person }) => {
+  const call = await client(person)
+  const { building: b } = await building(call)
+  await signIn(page, person)
+  await page.goto(`/#/b/${b.id}/plan`)
+  await page.getByLabel('Etage', { exact: true }).selectOption('+')
+  await page.getByRole('button', { name: 'Hinzufügen', exact: true }).click()
+  await expect(page.getByLabel('Etage', { exact: true }).locator('option:checked')).toHaveText('1. Obergeschoss')
+  await page.getByLabel('Etage', { exact: true }).selectOption({ label: 'Erdgeschoss' })
+  await expect(page.locator('.level-plan .space')).toHaveCount(5)
+  await panel(page)
+  await page.getByRole('button', { name: 'Etage löschen' }).click()
+  await expect(page.getByText(/\d+ Wände, 11 Öffnungen, 5 Räume/)).toBeVisible()
+  await shot(page, 'n2-etage')
+  await page.getByRole('dialog').getByRole('button', { name: 'Etage löschen' }).click()
+  const levels = async () => (await call('GET', `/v1/buildings/${b.id}`)).model.levels.map((l) => l.index.value).sort()
+  await expect(page.getByText('Erdgeschoss gelöscht')).toBeVisible()
+  await expect(page.getByLabel('Etage', { exact: true }).locator('option')).toHaveCount(2)
+  expect(await levels()).toEqual([1])
+  await page.getByRole('button', { name: 'Rückgängig' }).click()
+  await expect.poll(levels).toEqual([0, 1])
+})
+
+const uploaded = async (page, person) => {
+  const call = await client(person)
+  const made = await building(call)
+  await signIn(page, person)
+  await page.goto(`/#/p/${made.project.id}`)
+  await page.getByLabel('Grundriss hochladen').setInputFiles({ name: 'Plan.png', mimeType: 'image/png', buffer: await samplePlan() })
+  return { call, ...made }
+}
+
+test('Erkennung abbrechen und neu starten', async ({ page, person }) => {
+  test.skip(real, 'der Zeitpunkt ist nur mit dem Testserver sicher')
+  await uploaded(page, person)
+  await page.getByRole('button', { name: 'Wände in Plan.png erkennen' }).click()
+  await page.getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(page.getByText('Auswertung abgebrochen')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Noch nicht ausgewertet' })).toBeVisible()
+  await page.getByRole('button', { name: 'Wände erkennen' }).click()
+  await expect(page.getByText('Vorschlag ohne Maßstab')).toBeVisible({ timeout: 30_000 })
+})
+
+test('Übernahme: Auswahl, schon Übernommenes und nicht Abgeglichenes', async ({ page, person }) => {
+  test.skip(real && process.env.E2E_NEW !== '1', 'braucht die API aus P4-004')
+  const { call, building: b } = await uploaded(page, person)
+  await page.getByRole('button', { name: 'Wände in Plan.png erkennen' }).click()
+  await page.getByRole('button', { name: 'Als neue Etage übernehmen' }).click({ timeout: 30_000 })
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByLabel(/^Wände/)).toBeDisabled()
+  await dialog.getByLabel('Türen, Fenster und Durchgänge').uncheck()
+  await shot(page, 'n3-auswahl')
+  // so meldet der Server nach P2-003, was er ohne Maßstab nicht abgleichen konnte
+  await page.route('**/apply', async (r) => {
+    const answer = await r.fetch()
+    await r.fulfill({ response: answer, json: { ...(await answer.json()), uncheckedDeletions: [{ deletionId: '1', elementType: 'wall', levelId: null }, { deletionId: '2', elementType: 'wall', levelId: null }, { deletionId: '3', elementType: 'opening', levelId: null }] } })
+  })
+  await dialog.getByRole('button', { name: 'Übernehmen' }).click()
+  await expect(page.getByRole('heading', { name: /1. Obergeschoss in .* angelegt/ })).toBeVisible()
+  await expect(page.getByText(/ob 2 Wände und 1 Öffnung, die früher gelöscht wurden/)).toBeVisible()
+  await shot(page, 'n4-nicht-abgeglichen')
+  const level = (await call('GET', `/v1/buildings/${b.id}`)).model.levels.find((l) => l.index.value === 1)
+  expect([level.walls.length > 4, level.openings.length, level.spaces.length > 0]).toEqual([true, 0, true])
+  await page.reload()
+  await expect(page.getByText(/schon einmal übernommen/)).toBeVisible()
+  await page.getByRole('button', { name: 'Als neue Etage übernehmen' }).click()
+  await expect(page.getByText(/in diesem Gebäude schon übernommen: 1. Obergeschoss/)).toBeVisible()
+})
+
+test('Verlorene Antwort beim Anlegen: ein zweiter Versuch legt nichts doppelt an', async ({ page, person }) => {
+  const call = await client(person)
+  const { building: b, project } = await building(call)
+  await signIn(page, person)
+  await page.goto(`/#/p/${project.id}`)
+  await loseAnswer(page, '**/projects/*/buildings')
+  await page.getByRole('button', { name: /Neues Gebäude|Gebäude anlegen/ }).first().click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel(/Name/).fill('Haus B')
+  await dialog.locator('button[type=submit]').click()
+  await expect(dialog.getByText(/Keine Verbindung zum Server/)).toBeVisible()
+  await dialog.locator('button[type=submit]').click()
+  await expect(page).toHaveURL(/\/b\/.*\/plan/)
+  expect((await call('GET', `/v1/projects/${project.id}/buildings`)).items.map((x) => x.name).sort()).toEqual(['Haus B', b.name])
+
+  // Freigabe: Der verlorene Link wird durch einen neuen ersetzt
+  await page.goto(`/#/p/${project.id}`)
+  await loseAnswer(page, '**/projects/*/shares')
+  await page.getByRole('button', { name: /Link (zum Teilen )?erstellen|Teilen/ }).first().click()
+  await dialog.getByLabel('Bezeichnung').fill('Für Berger')
+  await dialog.getByRole('checkbox').first().check()
+  await dialog.getByRole('button', { name: 'Link erstellen' }).click()
+  await expect(dialog.getByText(/Keine Verbindung zum Server/)).toBeVisible()
+  await dialog.getByRole('button', { name: 'Link erstellen' }).click()
+  const link = await page.getByLabel('Freigabelink').inputValue()
+  expect((await call('GET', `/v1/projects/${project.id}/shares`)).items).toHaveLength(1)
+  expect((await fetch(`${process.env.E2E_API}/v1/shared`, { headers: { 'X-Share-Token': link.split('/s/')[1] } })).status).toBe(200)
+})
+
+test('Stand von einem älteren Grundriss: erst anpassen, dann weiter', async ({ page, person }) => {
+  const { call, b, state, old } = await furnished(page, person)
+  test.skip(old, 'der Server kennt den Verlauf noch nicht')
+  const changed = await call('POST', `/v1/buildings/${b.id}/operations`, { baseRevision: b.revision, operations: [{ op: 'SetAttribute', elementId: b.model.levels[0].id, field: 'default_height', value: 2700 }] })
+  await call('POST', `/v1/variants/${(await state()).id}/operations`, { baseRevision: 1, operations: [{ type: 'RebaseVariant', buildingRevisionId: changed.revision }] })
+  await page.reload()
+  await expect(page.locator('.piece').first()).toBeVisible()
+  await manage(page, 'Frühere Stände')
+  await page.getByRole('button', { name: 'Stand 1 zurückholen' }).click()
+  await expect(page.getByText('Der Grundriss hat sich geändert.').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Anpassen' }).first().click()
+  await expect(page.getByRole('button', { name: 'Anpassen' })).toHaveCount(0)
+  expect([(await state()).revision, (await state()).buildingRevisionId]).toEqual([4, changed.revision])
+})
+
+test('Rückgängig beim Einrichten auch nach dem Neuladen', async ({ page, person }) => {
+  const { state, old } = await furnished(page, person)
+  test.skip(old, 'der Server kennt das noch nicht')
+  const pieces = await page.locator('.piece').count()
+  await page.getByRole('button', { name: 'Rückgängig' }).click()
+  await page.getByRole('button', { name: 'Zurücknehmen' }).click()
+  await expect(page.locator('.piece')).toHaveCount(0)
+  // ein zweites Mal höbe das auf: dafür ist "Wiederholen" da
+  await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Wiederholen' }).click()
+  await expect(page.locator('.piece')).toHaveCount(pieces)
+  expect((await state()).revision).toBe(3)
+})

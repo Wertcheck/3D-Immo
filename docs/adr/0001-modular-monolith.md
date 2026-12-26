@@ -23,3 +23,7 @@ Modulgrenzen müssen in CI geprüft werden.
 ## Neu bewerten, wenn
 
 Ein Modul braucht nachweislich eigene Skalierung oder eigenes Deployment.
+
+## Nachtrag 2026-12-25
+
+Umgesetzt als ein FastAPI-Dienst. Rechnen (Modell, Export, Vorschläge für Einrichtung) läuft in abbrechbaren Kindprozessen dieses Dienstes, Dateien verarbeitet ein abgeschotteter Kindprozess; einen eigenen Export-Worker gibt es nicht. Der Läufer für Grundrissanalysen kann getrennt gestartet werden (`python -m immo_api.jobs`). Die Modulgrenzen prüft `services/api/tests/test_api_boundaries.py`.

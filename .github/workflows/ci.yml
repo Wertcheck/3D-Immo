@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Bewusst ohne Actions (auch nicht actions/checkout) und ohne Deployment. Das Token liest nur dieses Repository.
+jobs:
+  pruefen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        teil: [grundlagen, services/api, services/workers, packages]
+    steps:
+      - name: Quellcode
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$basic"
+          git -c "http.extraheader=AUTHORIZATION: basic $basic" fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Pakete
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q --require-hashes --only-binary :all: -r requirements.lock
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Lint
+        if: matrix.teil == 'grundlagen'
+        run: ruff check --no-cache .
+      - name: Lizenzen
+        if: matrix.teil == 'grundlagen'
+        run: python -B infra/ci/licenses.py
+      - name: Fundament, Geheimnisse, Typen, Guard
+        if: matrix.teil == 'grundlagen'
+        run: |
+          python -B tools/check_foundation.py
+          python -B infra/ci/secret_scan.py
+          pakete=()
+          for quelle in packages/*/src/*/ services/*/src/*/ services/workers/*/src/*/; do
+            [ -f "$quelle/__init__.py" ] && pakete+=(-p "$(basename "$quelle")")
+          done
+          mypy "${pakete[@]}"
+          python -B -m pytest -q -p no:cacheprovider tests infra/ci
+      - name: Tests
+        if: matrix.teil != 'grundlagen'
+        run: python -B -m pytest -q -p no:cacheprovider "${{ matrix.teil }}"
+      - name: Web-App
+        if: matrix.teil == 'grundlagen'
+        working-directory: apps/web
+        run: |
+          # Vite 8 verlangt Node 20.19 oder 22.12; festgelegt ist die vorinstallierte Reihe 22
+          node=$(ls -d "$RUNNER_TOOL_CACHE"/node/22.*/x64/bin | sort -V | tail -1)
+          export PATH="$node:$PATH"
+          node -e 'const [a, b] = process.versions.node.split("."); process.exit(a === "22" && b >= 12 ? 0 : 1)'
+          python -B tools/reference.py --check  # Geometrie im Browser gegen packages/
+          npm ci --ignore-scripts
+          npm test
+          npm run build

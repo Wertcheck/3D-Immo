@@ -1,10 +1,10 @@
 # Lizenzregister
 
-Pflege nach Skill `immo-dependency-license`. Stand 2026-12-24. **Keine Rechtsberatung.**
+Pflege nach Skill `immo-dependency-license`. Stand 2026-12-25. **Keine Rechtsberatung.**
 
 Belegstufe: **P** = Primärquelle gelesen, **S** = nur Suchtreffer oder Sekundärquelle, **U** = unbestätigt. Nicht erreichbar waren `huggingface.co`, `colmap.github.io`, `developers.google.com` und `eur-lex.europa.eu`; Modellkarten wurden deshalb nicht direkt gelesen.
 
-Status: `erlaubt` · `Auflagen` · `nur Forschung` · `verboten` · `ungeklärt`. "Erlaubt" heißt: kein Ausschlussgrund gefunden, noch nicht eingeführt.
+Status: `erlaubt` · `Auflagen` · `nur Forschung` · `verboten` · `ungeklärt`. "Erlaubt" heißt: kein Ausschlussgrund gefunden, ob eingeführt, zeigen `pyproject.toml` und `apps/web/package.json`.
 
 | Artefakt | Lizenz | Status im Produkt | Beleg | Quelle |
 |---|---|---|---|---|
@@ -48,3 +48,14 @@ Status: `erlaubt` · `Auflagen` · `nur Forschung` · `verboten` · `ungeklärt`
 | httpx 0.29, httpcore (Tests) | BSD-3 | erlaubt | P (Paketmetadaten) | pypi.org/project/httpx |
 | certifi (Abhängigkeit von httpx) | MPL-2.0 | Auflagen: unverändert lassen | P (Paketmetadaten) | pypi.org/project/certifi |
 | PostgreSQL 16 | PostgreSQL License | erlaubt | U (nicht nachgelesen) | postgresql.org |
+| Pillow 13.0 | MIT-CMU | erlaubt | P (Paketmetadaten) | pypi.org/project/pillow |
+| React 19.3, react-dom, Three.js 0.188, @react-three/fiber 9.8 | MIT | erlaubt | P (Registry-Metadaten) | registry.npmjs.org |
+| Vite 8.4, @vitejs/plugin-react 6.4, Vitest 5.1 (nur Entwicklung) | MIT | erlaubt | P (Registry-Metadaten) | registry.npmjs.org |
+| TypeScript 7.1, Playwright (nur Entwicklung) | Apache-2.0 | erlaubt | P (Registry-Metadaten) | registry.npmjs.org |
+| Transitive npm-Pakete der Web-App (u. a. zustand, scheduler, its-fine, suspend-react, buffer) | MIT; ieee754 BSD-3-Clause | erlaubt | P (Lockfile) | `apps/web/package-lock.json` |
+| Transitive npm-Pakete nur Entwicklung: lightningcss MPL-2.0; rapier3d-compat, detect-libc, expect-type und TypeScript-Pakete Apache-2.0; picocolors ISC, source-map-js BSD-3-Clause, übrige MIT | gemischt | erlaubt, nicht ausgeliefert | P (Lockfile) | `apps/web/package-lock.json` |
+| Möbel-, Leuchten- und Materialkatalog `immo_interior` | LicenseRef-3D-Immo-Eigenerstellung | erlaubt (selbst erstellt, keine Fremdassets) | P | `packages/interior-engine/` |
+| numpy 2.5 (nur Grundriss-Pipeline) | BSD-3-Clause, enthält 0BSD, MIT, Zlib, CC0-1.0 | erlaubt, Lizenztexte mitliefern | P (Paketmetadaten) | pypi.org/project/numpy |
+| ruff 0.17 (nur Entwicklung) | MIT | erlaubt | P (Paketmetadaten) | pypi.org/project/ruff |
+| pip-tools 7.7 (nur Entwicklung, erzeugt die Lockdatei) | BSD-3-Clause | erlaubt | P (Paketmetadaten) | pypi.org/project/pip-tools |
+| opentelemetry-api 1.46 (Pflichtabhängigkeit von FastAPI) | Apache-2.0 | erlaubt | P (Paketmetadaten) | pypi.org/project/opentelemetry-api |

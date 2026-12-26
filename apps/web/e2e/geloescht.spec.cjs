@@ -1,0 +1,133 @@
+// P2-003: Was früher gelöscht wurde, kommt nicht still zurück
+const { test, expect, returned, panel, shot, tap, tool } = require('./help.cjs')
+const real = process.env.E2E_REAL === '1'
+
+const ask = (page) => page.getByRole('button', { name: /1 Widerspruch/ }).click()
+
+test.beforeEach(() => test.skip(real, 'erkannte Etagen lassen sich nur im Testserver gezielt anlegen'))
+
+test('Kalibrieren deckt früher Gelöschtes auf; "Gelöscht lassen" nennt die Folgen', async ({ page, person }) => {
+  const { b, level } = await returned(page, person)
+  await page.goto(`/#/b/${b.id}/plan/L9`)
+  await tool(page, 'Maßstab')
+  await tap(page, 1680, 1740)
+  await tap(page, 2320, 1740)
+  await page.getByLabel('Länge in m').fill('1,60')
+  await page.getByRole('button', { name: 'Übernehmen' }).click()
+  await expect(page.getByText(/Früher Gelöschtes ist vielleicht wieder dabei/)).toBeVisible()
+  await ask(page)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Soll es gelöscht bleiben?')).toBeVisible()
+  await expect(dialog.getByText('Damit verschwindet auch: Tür.')).toBeVisible()
+  await expect(dialog.getByText('nicht mehr erkannt')).toHaveCount(0)
+  await expect(dialog.getByRole('img', { name: /Lage im Grundriss/ })).toBeVisible()
+  await shot(page, 'p1-geloescht')
+  await dialog.getByRole('button', { name: 'Gelöscht lassen' }).click()
+  await expect(dialog.getByText('Soll es gelöscht bleiben?')).toHaveCount(0)
+  expect([(await level()).walls, (await level()).openings]).toEqual([[], []])
+})
+
+test('"Behalten" bestätigt das Element', async ({ page, person }) => {
+  const { b, run, calibrate, level } = await returned(page, person)
+  await run(calibrate)
+  await page.goto(`/#/b/${b.id}/plan/L9`)
+  await ask(page)
+  await page.getByRole('dialog').getByRole('button', { name: 'Behalten' }).click()
+  await expect(page.getByText('Soll es gelöscht bleiben?')).toHaveCount(0)
+  expect((await level()).walls.map((w) => w.existence.verification)).toEqual(['user_confirmed'])
+})
+
+test('Bestätigtes verhindert das Entfernen, mit Erklärung', async ({ page, person }) => {
+  const { b, run, calibrate } = await returned(page, person)
+  await run({ op: 'SetAttribute', elementId: 'tuer', field: 'height', value: 2010 })
+  await run(calibrate)
+  await page.goto(`/#/b/${b.id}/plan/L9`)
+  await ask(page)
+  await expect(page.getByText(/daran hängt Bestätigtes oder selbst Eingetragenes: Tür/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Gelöscht lassen' })).toBeDisabled()
+  await shot(page, 'p2-bestaetigt')
+})
+
+test('Bestätigtes Maß verlangt eine Rückfrage', async ({ page, person }) => {
+  const { b, run, calibrate, level } = await returned(page, person)
+  await run(calibrate)
+  const width = (await level()).openings[0].width.value
+  const meta = { provenance: { method: 'user_measurement', createdAt: '2027-01-01T00:00:00Z' }, confidence: 1, verification: 'measured' }
+  const edge = (side) => ({ ref: 'opening_edge', openingId: 'tuer', edge: side })
+  await run({ op: 'AddElement', levelId: 'L9', element: { type: 'measurement', id: 'm', existence: meta, kind: 'distance', first: edge('start'), second: edge('end'), value: { value: width, ...meta }, status: 'active' } })
+  await page.goto(`/#/b/${b.id}/plan/L9`)
+  await ask(page)
+  await expect(page.getByText('Ein bestätigtes Maß gilt danach nicht mehr.')).toBeVisible()
+  await page.getByRole('button', { name: 'Gelöscht lassen' }).click()
+  await page.getByRole('button', { name: 'Trotzdem ändern' }).click()
+  await expect(page.getByText('Soll es gelöscht bleiben?')).toHaveCount(0)
+  expect((await level()).measurements.find((m) => m.id === 'm').status).toBe('superseded')
+})
+
+test('Nicht Abgeglichenes nach dem Kalibrieren wird genannt und bleibt stehen', async ({ page, person }) => {
+  const { b } = await returned(page, person)
+  await page.route('**/operations', async (r) => {
+    const answer = await r.fetch()
+    await r.fulfill({ response: answer, json: { ...(await answer.json()), uncheckedDeletions: [{ deletionId: '1', elementType: 'wall', levelId: 'x' }] } })
+  })
+  await page.goto(`/#/b/${b.id}/plan/L9`)
+  await tool(page, 'Maßstab')
+  await tap(page, 1680, 1740)
+  await tap(page, 2320, 1740)
+  await page.getByLabel('Länge in m').fill('1,60')
+  await page.getByRole('button', { name: 'Übernehmen' }).click()
+  await expect(page.getByText(/ob 1 Wand, die früher gelöscht wurde, hier wieder dabei ist/)).toBeVisible()
+  await page.waitForTimeout(9500)
+  await expect(page.getByText(/ob 1 Wand/)).toBeVisible()
+})
+
+const hinted = (page) => page.getByRole('button', { name: '1 Hinweis klären' })
+
+test('Hinweis bleibt nach dem Neuladen, zeigt die Stelle, löscht sie und lässt sich abhaken', async ({ page, person }) => {
+  const { b, level, call } = await returned(page, person)
+  // für einen so kleinen Teilplan nennt das Modell keine Stelle: hier eingesetzt, wie beim Server nur Vorhandenes
+  await page.route('**/hints*', async (r) => {
+    const answer = await r.fetch()
+    const list = await answer.json()
+    const { walls, openings } = await level()
+    const there = [...walls, ...openings].map((x) => x.id)
+    await r.fulfill({ response: answer, json: { ...list, items: list.items.map((h) => ({ ...h, candidates: ['neu', 'tuer'].filter((id) => there.includes(id)) })) } })
+  })
+  await page.goto(`/#/b/${b.id}/3d`)
+  await page.reload()
+  await hinted(page).click()
+  const dialog = page.getByRole('dialog')
+  const row = dialog.locator('.conflicts > li').filter({ hasText: /1 Einbau.*, gelöscht/ })
+  await expect(row.getByRole('heading', { name: /1 Einbau.*, gelöscht auf der Etage „Erdgeschoss“/ })).toBeVisible()
+  await expect(row.getByText('Vielleicht wieder da auf der Etage „1. Obergeschoss“.')).toBeVisible()
+  await expect(dialog.getByText(/auch als anderes Bauteil/)).toBeVisible()
+  expect((await row.getByText('Fundstelle 1: Innenwand').boundingBox()).height).toBeLessThan(40)
+  await shot(page, 'p3-hinweis')
+  await row.getByRole('button', { name: 'Fundstelle 1 im Plan zeigen' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByLabel('Etage', { exact: true }).locator('option:checked')).toHaveText('1. Obergeschoss')
+  await expect(page.locator('.canvas .wall.selected')).toBeVisible()
+  await shot(page, 'p4-gezeigt')
+  await hinted(page).click()
+  await row.getByRole('button', { name: 'Fundstelle 1 löschen' }).click()
+  // auch ohne genannte Stelle schliesst sich der Hinweis nicht von selbst
+  await expect(row.getByText(/keine Stelle \(mehr\) genannt/)).toBeVisible()
+  await expect.poll(async () => (await level()).walls).toEqual([])
+  await row.getByRole('button', { name: /^Erledigt: .*Einbau/ }).click()
+  await expect(row).toHaveCount(0)
+  expect((await call('GET', `/v1/buildings/${b.id}/hints?limit=100`)).items.filter((h) => h.elementType === 'fixed_element')).toEqual([])
+})
+
+test('Etage löschen nennt, was damit entfällt; Rückgängig bringt den Hinweis zurück', async ({ page, person }) => {
+  const { b } = await returned(page, person)
+  await page.goto(`/#/b/${b.id}/plan/L9`)
+  await expect(hinted(page)).toBeVisible()
+  await panel(page)
+  await page.getByRole('button', { name: 'Etage löschen' }).click()
+  await expect(page.getByText(/entfällt auch, was zu dieser Etage noch offen ist: 1 Hinweis\./)).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Etage löschen' }).click()
+  await expect(page.getByText('1. Obergeschoss gelöscht')).toBeVisible()
+  await expect(hinted(page)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Rückgängig' }).click()
+  await expect(hinted(page)).toBeVisible()
+})

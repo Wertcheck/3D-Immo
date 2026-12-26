@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
-from apisupport import Env, Tenant, add_level
+from apisupport import Env, Tenant, add_level, join
 from immo_model.history import Revision
 from immo_model.operations import AddElement
 
@@ -63,8 +63,11 @@ def test_rejected_operations_are_atomic(env: Env) -> None:
 
 def test_concurrent_writes_exactly_one_wins(env: Env) -> None:
     t = env.tenant()
+    writers = [join(env, t, f"schreiber-{t.org}-{i}") for i in range(8)]  # je Nutzer läuft nur eine Berechnung
     with ThreadPoolExecutor(8) as pool:
-        codes = list(pool.map(lambda i: _post(env, t, t.revision, add_level(f"l{i}")).status_code, range(8)))
+        codes = list(pool.map(lambda w: env.call(
+            w, "POST", f"/v1/buildings/{t.building}/operations",
+            json={"baseRevision": t.revision, "operations": [add_level()]}).status_code, writers))
     assert sorted(codes) == [201] + [409] * 7
 
 

@@ -1,6 +1,6 @@
 # 3D-Immo
 
-KI-gestützte Immobilien-3D- und Interior-Design-Plattform. Stand: Fundament; **noch kein Produktcode**.
+KI-gestützte Immobilien-3D- und Interior-Design-Plattform. Entwicklungsstand, nicht produktiv freigegeben: `docs/process/DEVELOPMENT_ROADMAP.md`, Umsetzungsstand.
 
 ## Deine Rolle
 

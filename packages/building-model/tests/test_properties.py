@@ -9,7 +9,7 @@ from hypothesis import strategies as st
 
 from immo_model import (
     AddElement, Building, DeleteElement, Meta, MoveNode, OperationRejected, Point, SetAttribute,
-    CalibrateScale, History, NodeRef, Proposal, ResolveConflict, accept_proposal, apply_operation, commit, find,
+    CalibrateScale, DeleteLevel, History, NodeRef, Proposal, ResolveConflict, SplitWall, accept_proposal, apply_operation, commit, find,
     from_json, model_hash, restore, to_canonical_json, violations,
 )
 from immo_model import geometry as g
@@ -72,8 +72,8 @@ def start() -> Building:
 
 def protected_parts(building: Building) -> dict[str, Any]:
     out: dict[str, Any] = {}
-    for level in building.levels:
-        for element in level.items():
+    for storey in building.levels:
+        for element in storey.items():
             if is_protected(element):
                 out[element.id] = element
     return out
@@ -94,8 +94,8 @@ def test_operation_sequences_keep_invariants_and_protection(sequence: list[Any])
                 found = find(result, element_id)
                 assert found is not None and found[1] == element
             assert result.deletions == state.deletions
-            for level in state.levels:
-                for item in level.items():  # kein vorhandener Wert wird automatisch geändert
+            for storey in state.levels:
+                for item in storey.items():  # kein vorhandener Wert wird automatisch geändert
                     found = find(result, item.id)
                     assert found is not None and found[1] == item
         state = result
@@ -161,7 +161,7 @@ def test_scale_round_is_exact(value: int, numerator: int, denom2: int) -> None:
 
 @st.composite
 def actions(draw: st.DrawFn) -> tuple[str, Any]:
-    kind = draw(st.sampled_from(["user", "proposal", "proposal", "calibrate", "resolve", "restore"]))
+    kind = draw(st.sampled_from(["user", "proposal", "proposal", "calibrate", "resolve", "restore", "drop", "split"]))
     if kind == "user":
         step = draw(steps())
         return kind, ("user", *step[1:])
@@ -187,6 +187,27 @@ def _act(history: History, number: int, kind: str, arg: Any) -> History:
     if kind == "restore":
         target = history.revisions[arg[0] % len(history.revisions)].id
         return restore(history, target, base_revision=head, user_id="u1", at=AT)
+    if kind == "split":
+        level_walls = [(lv, w) for lv in state.levels for w in lv.walls]
+        if not level_walls:
+            return history
+        lv, w = level_walls[arg[0] % len(level_walls)]
+        ends = [next(n for n in lv.nodes if n.id == i).position.value for i in (w.start_node, w.end_node)]
+        third = Point(x=(2 * ends[0].x + ends[1].x) // 3, y=(2 * ends[0].y + ends[1].y) // 3)
+        result = commit(history, SplitWall(wall_id=w.id, node_id=f"k{number}", position=third, confirm_supersede=arg[1],
+                                           new_wall_ids=(f"{number}a", f"{number}b"), **who))
+        assert len(result.head.snapshot.deletions) == len(state.deletions)
+        assert sum(c.status == "open" for c in result.head.snapshot.conflicts) >= sum(
+            c.status == "open" for c in state.conflicts)
+        return result
+    if kind == "drop":
+        if not state.levels:
+            return history
+        level_id = state.levels[arg[0] % len(state.levels)].id
+        after = commit(history, DeleteLevel(level_id=level_id, confirm_supersede=arg[1], **who)).head.snapshot
+        assert {d.id for d in after.deletions} == {d.id for d in state.deletions}
+        assert not any(c.status == "open" and c.level_id == level_id for c in after.conflicts)
+        return commit(history, DeleteLevel(level_id=level_id, confirm_supersede=arg[1], **who))
     if kind == "resolve":
         open_ = [c for c in state.conflicts if c.status == "open"]
         if not open_:

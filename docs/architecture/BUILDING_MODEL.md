@@ -1,6 +1,6 @@
 # Building Model
 
-Zentrale, versionierte Datenbasis. Status: **Entwurf** (Schema `0.1`), Festlegung in Phase 1. Entscheidungen: [ADR-0002](../adr/0002-building-model-source-of-truth.md), [ADR-0003](../adr/0003-separate-geometry-and-interior.md), [ADR-0004](../adr/0004-units-and-coordinates.md).
+Zentrale, versionierte Datenbasis. Status: Schema `1.0`, umgesetzt in `packages/building-model` (dort steht auch, was noch fehlt, u. a. `MergeSpaces`, Georeferenz-Operationen, Toleranzen je Feld); vor der ersten Veröffentlichung noch änderbar. Entscheidungen: [ADR-0002](../adr/0002-building-model-source-of-truth.md), [ADR-0003](../adr/0003-separate-geometry-and-interior.md), [ADR-0004](../adr/0004-units-and-coordinates.md).
 
 ## Grundsätze
 
@@ -50,7 +50,7 @@ erDiagram
 
 Auch **Existenz und Typ** jedes Elements tragen `provenance`, `confidence` und `verification`.
 
-Bewusst einfach in `0.1`: gerade Wände, senkrecht, konstante Dicke. Bögen, Dachschrägen und Split-Level sind **offen** (Q-04) und brauchen eine Schema-Erweiterung, keine Umdeutung bestehender Felder.
+Bewusst einfach in `1.0`: gerade Wände, senkrecht, konstante Dicke. Bögen, Dachschrägen und Split-Level sind **offen** (Q-04) und brauchen eine Schema-Erweiterung, keine Umdeutung bestehender Felder.
 
 ## Maße, Herkunft, Konfidenz
 
@@ -74,7 +74,7 @@ Bewusst einfach in `0.1`: gerade Wände, senkrecht, konstante Dicke. Bögen, Dac
 - `verification`: `unverified`, `user_confirmed`, `measured`. Nur Nutzeraktionen setzen die beiden letzten.
 - Ohne Maßstab: die Etage trägt `scaleStatus = uncalibrated`; Maße werden nicht in Metern ausgewiesen, Budget- und Möbelpassungsfunktionen sind gesperrt.
 
-- Nur bei Werten, die der Nutzer selbst eingibt oder ändert, setzt die Operation `method` `manual` bzw. `user_measurement` und `verification` `user_confirmed` (bei Messung `measured`); vom Nutzer Gelöschtes erhält einen Löschvermerk (`Deletion`: Element-ID, Typ, Sichtungen aus Lage und umgebenden Knoten samt Maßstab, lagebestimmende Bezüge, Herkunft, Nutzer, Zeitpunkt; keine weiteren Inhalte des Elements), der über Revisionen erhalten bleibt. Bestätigen (`ConfirmMeasurement`) setzt nur `verification`. `CalibrateScale` und mittelbare Änderungen behalten `method` und `verification` der umgerechneten Werte; nur das Referenzmaß wird `user_measurement`.
+- Nur bei Werten, die der Nutzer selbst eingibt oder ändert, setzt die Operation `method` `manual` bzw. `user_measurement` und `verification` `user_confirmed` (bei Messung `measured`); vom Nutzer einzeln Gelöschtes erhält einen Löschvermerk (`Deletion`: Element-ID, Typ, Sichtungen aus Lage und umgebenden Knoten samt Maßstab, lagebestimmende Bezüge, Herkunft, Nutzer, Zeitpunkt; keine weiteren Inhalte des Elements), der über Revisionen erhalten bleibt. Bestätigen (`ConfirmMeasurement`) setzt nur `verification`. `CalibrateScale` und mittelbare Änderungen behalten `method` und `verification` der umgerechneten Werte; nur das Referenzmaß wird `user_measurement`.
 - **Quellen** sind eigene Einträge (`Source`: id, Art, Status `active`/`deleted`). Eine gelöschte Quelle bleibt als Eintrag ohne Inhalt bestehen, damit `sourceId` auflösbar bleibt (Anzeige `gelöschte Quelle`).
 
 **Bestätigte Maße** werden als `Measurement` gespeichert. Die Geometrie muss sie innerhalb der Toleranz erfüllen; abgeleitete Längen ersetzen sie nie.
@@ -86,21 +86,24 @@ Vorrang bei Konflikt, in zwei Stufen:
 
 Weichen Werte über die Toleranz ab, entsteht ein `Conflict`-Eintrag statt stiller Mittelung, unabhängig vom Rang; bei Gleichrang entscheidet der Nutzer. Gleiche Werte erzeugen keinen Konflikt. Die Toleranz für Maße steht am `Measurement`; für rein automatische Werte wird sie je Feld in Phase 0 festgelegt (Q-05). Die Rangfolge automatischer Quellen ist eine Hypothese (Q-05).
 
-**Unkalibriert:** Der Maßstab gilt je Etage (`Level.scaleStatus`). Koordinaten sind dann Ganzzahlen in Zeicheneinheiten ohne Längenbedeutung. `CalibrateScale(levelId | candidateId, Referenzmaß)` (nur Nutzer) skaliert die Etage oder den noch nicht übernommenen Kandidaten auf Millimeter und legt das Referenzmaß als `Measurement` an. Die Kalibrierung ist wiederholbar; bestätigte Maße, die danach nicht mehr passen, werden `superseded` und müssen neu bestätigt werden.
+**Unkalibriert:** Der Maßstab gilt je Etage (`Level.scaleStatus`). Koordinaten sind dann Ganzzahlen in Zeicheneinheiten ohne Längenbedeutung. `CalibrateScale(levelId | candidateId, Referenzmaß)` (nur Nutzer; `candidateId` nicht umgesetzt) skaliert die Etage oder den noch nicht übernommenen Kandidaten auf Millimeter und legt das Referenzmaß als `Measurement` an. Die Kalibrierung ist wiederholbar; bestätigte Maße, die danach nicht mehr passen, werden `superseded` und müssen neu bestätigt werden.
 
 ## Versionierung
 
 - Eine **Revision** ist ein unveränderlicher Snapshot plus die Operationen seit der Vorgängerrevision.
-- Operationen: z. B. `AddWall`, `MoveNode`, `SetOpeningWidth`, `MergeSpaces`, `ConfirmMeasurement`. Jede hat Autor (`user`, `pipeline`, `assistant`) und Basisrevision.
+- Operationen: z. B. `AddElement`, `MoveNode`, `SplitWall`, `ConfirmMeasurement`; vollständige Liste in `packages/building-model/README.md`. Jede hat Autor (`user`, `pipeline`, `assistant`) und Basisrevision.
 - Schreiben mit veralteter Basisrevision wird abgewiesen (optimistische Sperre). Echtzeit-Kollaboration ist kein Ziel von Phase 1.
 - Pipelines und KI schreiben nur **Vorschläge** (`Proposal` = Liste von Operationen). Übernahme ist immer eine Nutzeraktion, auch bei der Erstrekonstruktion (dann als Ganzes möglich). Übernommene Operationen behalten ihren Autor (`pipeline`/`assistant`), der übernehmende Nutzer wird zusätzlich vermerkt; Invariante 6 gilt also weiter.
 - `Proposal`: id, Basisrevision, Operationen, Autor, Quellen, Status (`open`/`accepted`/`partially_accepted`/`rejected`/`stale`). Ist die Basisrevision veraltet, wird gegen den aktuellen Stand neu geprüft; unzulässige Operationen werden nicht übernommen.
-- `Conflict`: id, Art (`value`/`existence`), betroffenes Element und Feld, konkurrierende Werte mit Herkunft, Status (`open`/`resolved`). Bis zur Auflösung gilt der bestehende Stand. Neue Elemente aus einem Lauf werden gegen **alle** Löschvermerke des Gebäudes geprüft: nach ID, Lage, Form und Umgebung, auch bei anderem Typ (ADR-0014). Quelle ist nur ein Hinweis, die Etage begrenzt vor allem die Regel für verschobene freistehende Elemente. Ein sicherer, wahrscheinlicher oder unsicherer Treffer ist ein Konflikt der Art `existence` mit Vermerk (`deletionId`), Stufe und Gründen. Konflikte gehen nicht verloren: Was im Modell keinen Platz hat, steht in der Revision und bleibt auffindbar und auflösbar. Quellen legt nur der Nutzer bzw. der Server für ihn an. Grenzen: `packages/building-model/README.md`.
+- `Conflict`: id, Art (`value`/`existence`), betroffenes Element und Feld, konkurrierende Werte mit Herkunft, Status (`open`/`resolved`). Bis zur Auflösung gilt der bestehende Stand. Neue Elemente aus einem Lauf werden gegen **alle** Löschvermerke des Gebäudes geprüft: nach ID, Lage, Form und Umgebung, auch bei anderem Typ (ADR-0014). Quelle und Etage sind nur Hinweise. Ein sicherer, wahrscheinlicher oder unsicherer Treffer ist ein Konflikt der Art `existence` mit Vermerk (`deletionId`), Stufe und Gründen. Konflikte gehen nicht verloren: Was im Modell keinen Platz hat, steht in der Revision und bleibt auffindbar und auflösbar. Quellen legt nur der Nutzer bzw. der Server für ihn an. Grenzen: `packages/building-model/README.md`.
+- Was sich beim Übernehmen nicht mit den Löschvermerken vergleichen liess, wird dem Nutzer genannt (`unchecked_deletions`). `CalibrateScale` vergleicht automatisch erzeugte, unbestätigte Elemente erneut; Treffer werden offene Konflikte am bestehenden Element. `take_proposed` bedeutet dort "bleibt gelöscht" und entfernt es (ADR-0014).
+- `DeleteLevel` (nur Nutzeraktion) entfernt eine Etage samt Inhalt ohne Löschvermerk je Element; frühere Vermerke bleiben, alle IDs bleiben gesperrt. Offene Konflikte der Etage werden `resolved` ohne `resolution`. Bestätigtes verlangt eine ausdrückliche Bestätigung (ADR-0014).
+- `SplitWall` (nur Nutzeraktion) teilt eine Wand ohne Löschvermerk; Herkunft und Bestätigung gehen auf beide Teile über (ADR-0014).
 - `ResolveConflict` (nur Nutzeraktion): wählt einen Wert oder die Existenz; der gewählte Wert behält seine Herkunft und wird mindestens `user_confirmed` (`measured` bleibt).
 - Undo und Wiederherstellen erzeugen eine neue Revision, die Werte samt Herkunft und Verifikation zurücksetzt. Ein Löschvermerk entfällt dabei nur, wenn die Zielrevision das gelöschte Element selbst enthält; sonst bleibt er bestehen.
 - Den Autor einer Operation leitet die API beim Erzeugen aus der authentifizierten Identität ab; Angaben von Client oder Worker werden ignoriert. Bei der Übernahme eines Proposals bleibt er erhalten.
 - Ein Proposal mit anderem Maßstab als die Ziel-Etage (z. B. unkalibriertes Videosegment) wird erst nach Ausrichtung und Kalibrierung des Kandidaten übernommen.
-- Schemaversion steht in jedem Dokument; Migrationen sind vorwärts gerichtet und getestet.
+- Schemaversion steht in jedem Dokument; Migrationen sind vorwärts gerichtet und getestet, sobald es eine zweite Version gibt (ADR-0015).
 
 ## Invarianten (automatisiert zu prüfen)
 
@@ -109,7 +112,7 @@ Weichen Werte über die Toleranz ab, entsteht ein `Conflict`-Eintrag statt still
 3. Äußere und innere Ringe jedes Raumpolygons sind einfach; Räume überlappen sich je Level nicht.
 4. Alle Referenzen sind auflösbar; IDs sind stabil über Revisionen.
 5. Jedes Maß hat Herkunft.
-6. Operationen mit Autor `assistant` oder `pipeline` dürfen weder verifizierte Werte noch Werte mit `method` `manual` oder `user_measurement` ändern, solche Elemente nicht löschen und vom Nutzer gelöschte Elemente nicht stillschweigend neu anlegen (stattdessen `Conflict`). Das gilt auch mittelbar: Würde das Verschieben eines Knotens eine manuell gesetzte Öffnung mitbewegen, entsteht ein `Conflict`. Außerdem gilt: Verletzt das Ergebnis ein bestätigtes `Measurement`, wird die Operation abgewiesen.
+6. Operationen mit Autor `assistant` oder `pipeline` dürfen weder verifizierte Werte noch Werte mit `method` `manual` oder `user_measurement` ändern, solche Elemente nicht löschen und vom Nutzer einzeln gelöschte Elemente nicht stillschweigend neu anlegen (stattdessen `Conflict`). Das gilt auch mittelbar: Würde das Verschieben eines Knotens eine manuell gesetzte Öffnung mitbewegen, entsteht ein `Conflict`. Außerdem gilt: Verletzt das Ergebnis ein bestätigtes `Measurement`, wird die Operation abgewiesen.
 7. Verletzt eine Nutzeroperation ein bestätigtes Maß, braucht sie eine ausdrückliche Bestätigung; das Maß erhält dann den Status `superseded`.
 
 ## Abgrenzung zum Interior Scene Graph

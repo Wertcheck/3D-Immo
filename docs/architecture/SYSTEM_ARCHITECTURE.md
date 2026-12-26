@@ -1,6 +1,6 @@
 # Systemarchitektur
 
-Status: Zielarchitektur, nichts implementiert. Entscheidungen: [TECHNOLOGY_DECISIONS.md](TECHNOLOGY_DECISIONS.md).
+Status: Zielarchitektur; was davon umgesetzt ist, steht in der [Roadmap, Umsetzungsstand](../process/DEVELOPMENT_ROADMAP.md#umsetzungsstand). Entscheidungen: [TECHNOLOGY_DECISIONS.md](TECHNOLOGY_DECISIONS.md).
 
 ## Überblick
 
@@ -51,10 +51,10 @@ Der KI-Worker stellt Raum-, Katalog- und Regelabfragen über dieselbe API. Sein 
 | `reconstruction` | Jobs, Kandidaten, Konflikte |
 | `interior` | Varianten, Scene Graph, Regeln |
 | `catalog` | Möbel, Materialien, Lizenzen |
-| `export` | glTF, PDF/SVG, später IFC/USDZ |
+| `export` | Datenexport der Organisation; glTF und PDF/SVG erzeugt heute `interior` (`designs`), später IFC/USDZ |
 | `billing` | Kontingente, ab Phase 8 |
 
-Module greifen nur über öffentliche Schnittstellen aufeinander zu.
+Module greifen nur über öffentliche Schnittstellen aufeinander zu. Die erlaubten Richtungen stehen in `services/api/tests/test_api_boundaries.py`.
 
 ## Video-Ingest
 
@@ -82,7 +82,7 @@ Vier unabhängige Achsen: API-Version, Modellschema, Revisionen (Gebäude, Desig
 
 `projects` verwaltet Freigaben als Positivliste einzelner abgeleiteter Objekte eines Stands. Empfänger erhalten nie das Building Model selbst, sondern eine serverseitig erzeugte, von Quellangaben bereinigte Darstellung (z. B. glTF). Auslieferung nur nach serverseitiger Prüfung; Original-Video-Upload und Quellvideo sind nie Teil eines Freigabelinks, das bereinigte Quellvideo hat einen getrennten Vorgang. Regeln: [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md), Abschnitt Freigaben.
 
-Vorschauen, Texturvarianten und Bereinigungsstatus verantwortet das Modul `assets` mit einem CPU-Worker in der Sandbox. Viewer erhalten nur serverseitig erzeugte, freigegebene Objekte, nie das Building Model; die Positivliste führt `projects`. Originaldateien und Fototexturen liefert die API nur rollenabhängig aus: serverseitige Vorschau bzw. bereinigte Variante ([SECURITY_PRIVACY.md](SECURITY_PRIVACY.md), Abschnitte Rechtematrix und Fototexturen; nicht implementiert).
+Vorschauen, Texturvarianten und Bereinigungsstatus verantwortet das Modul `assets` mit einem CPU-Worker in der Sandbox. Viewer erhalten nur serverseitig erzeugte, freigegebene Objekte, nie das Building Model; die Positivliste führt `projects`. Originaldateien und Fototexturen liefert die API nur rollenabhängig aus: serverseitige Vorschau bzw. bereinigte Variante ([SECURITY_PRIVACY.md](SECURITY_PRIVACY.md), Abschnitte Rechtematrix und Fototexturen). Umgesetzt sind Vorschau und rollenabhängige Auslieferung für Grundrisse und Fotos; Texturvarianten, Bereinigung und Freigabe von Bildern fehlen.
 
 ## Export
 

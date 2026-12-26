@@ -82,3 +82,4 @@ def env(database: Database) -> Iterator[Env]:
     app = create_app(settings)
     with TestClient(app, raise_server_exceptions=False) as client:
         yield Env(client, app, database, settings, private_key, _numbers)
+    shutil.rmtree(settings.storage_root)

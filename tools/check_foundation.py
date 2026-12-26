@@ -101,7 +101,7 @@ worktrees = []
 if git_dir is not None:
     registry = (linked_path(git_dir / "commondir") or git_dir.resolve()) / "worktrees"
     worktrees = [p for p in (CLAUDE / "worktrees").glob("*") if registered_worktree(p, registry)]
-files = [p for p in ROOT.rglob("*") if ".git" not in p.relative_to(ROOT).parts
+files = [p for p in ROOT.rglob("*") if not {".git", "node_modules"} & set(p.relative_to(ROOT).parts)
          and not any(w in p.parents for w in worktrees)]
 for path in files:
     check(not path.is_symlink(), f"Symlink nicht erlaubt: {path}")

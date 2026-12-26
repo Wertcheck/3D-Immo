@@ -9,16 +9,21 @@ from typing import Annotated, Literal
 
 from pydantic import Field, ValidationError, model_validator
 
+from .disclosure import open_hints
 from .identity import Context, Run, freeze, merge, observe, same_place
 from .invariants import Index
 from .model import (
     Building, Conflict, Deletion, Frozen, Id, Level, Node, NonNegMm, ScaleStatus, Text, Timestamp, Wall,
-    conflict_weight, element_ids, points_of, replace,
+    conflict_weight, element_ids, points_of, replace, retired,
 )
-from .operations import AddElement, Operation, OperationRejected, ResolveConflict, apply_operation, find
+from .operations import (
+    AddElement, CalibrateScale, DeleteLevel, Operation, OperationRejected, ResolveConflict, SplitWall, apply_operation,
+    find, moot,
+)
 from .serialization import digest
+from .surroundings import Surroundings
 from .tolerances import (
-    MAX_ACCEPT_PASSES, MAX_CONFLICT_POINTS, MAX_CONFLICTS, MAX_PROPOSAL_OPERATIONS, MAX_PROPOSAL_POINTS, MAX_SOURCES,
+    MAX_CANDIDATES, MAX_ACCEPT_PASSES, MAX_CONFLICT_POINTS, MAX_CONFLICTS, MAX_PROPOSAL_OPERATIONS, MAX_PROPOSAL_POINTS, MAX_SOURCES,
 )
 
 
@@ -63,6 +68,17 @@ class Outcome(Frozen):
     result: Literal["applied", "conflict", "known_conflict", "unchanged", "rejected", "scale_blocked", "not_selected"]
     conflict_id: Id | None = None
     reason: str | None = None
+
+
+class UncheckedDeletion(Frozen):
+    """Gelöschtes, das unbemerkt wieder dabei sein könnte. Hinweis für den Nutzer, kein Befund."""
+
+    deletion_id: Id
+    element_type: Text
+    level_id: Id
+    """Etage, auf der gelöscht wurde."""
+    candidates: Annotated[tuple[Id, ...], Field(max_length=MAX_CANDIDATES)] = ()
+    """Neue Elemente, die es sein könnten, das nächste zuerst; leer, wenn die Stelle unbekannt ist."""
 
 
 class Proposal(Frozen):
@@ -147,10 +163,16 @@ def _bring_in(state: Building, conflict: Conflict) -> tuple[Building, list[Confl
 
 def commit(history: History, *operations: Operation) -> History:
     """Nutzeroperationen atomar als eine neue Revision. Automatik nur über Vorschläge."""
+    return commit_checked(history, *operations)[0]
+
+
+def commit_checked(history: History, *operations: Operation) -> tuple[History, tuple[UncheckedDeletion, ...]]:
+    """Wie `commit`; nennt dazu, was nach einem Kalibrieren auf dieser Etage ungeklärt bleibt (sonst leer)."""
     if not operations or len(operations) > MAX_PROPOSAL_OPERATIONS:
         raise OperationRejected("Keine oder zu viele Operationen")
     state = history.head.snapshot
     moved: list[Conflict] = []
+    missed: dict[str, dict[str, tuple[str, ...]]] = {}
     for op in operations:
         if op.author != "user":
             raise OperationRejected("pipeline/assistant schreiben nur Vorschläge")
@@ -164,10 +186,53 @@ def commit(history: History, *operations: Operation) -> History:
         again = isinstance(op, ResolveConflict) and any(
             isinstance(o, ResolveConflict) and o.conflict_id == op.conflict_id and o.choice == "take_proposed"
             for r in history.revisions for o in r.operations)
-        state = apply_operation(state, op, Run(accepted_before=again))
+        run = Run(accepted_before=again)
+        if isinstance(op, (CalibrateScale, SplitWall)):
+            run.overflow = moved  # ein voller Konfliktspeicher verhindert beides nicht
+            for conflict in all_conflicts(history).values():
+                run.remember(conflict)
+            for conflict in (*moved, *state.conflicts):
+                run.remember(conflict)
+        state = apply_operation(state, op, run)
+        if isinstance(op, DeleteLevel):
+            # ausgelagerte Konflikte der Etage sind ebenso gegenstandslos
+            here = {c.id for c in state.conflicts}
+            moved += [replace(c, status="resolved")
+                      for c in {**all_conflicts(history), **{c.id: c for c in moved}}.values()
+                      if c.id not in here and moot(c, op.level_id)]
+        if isinstance(op, CalibrateScale):
+            missed[op.level_id] = dict(run.unchecked)
     kept = {c.id for c in state.conflicts}
-    return _append(history, _revision(history.head, state, operations,
-                                      conflicts=tuple(c for c in moved if c.id not in kept)))
+    history = _append(history, _revision(
+        history.head, state, operations,
+        conflicts=tuple({c.id: c for c in moved if c.id not in kept}.values())))
+    left = {i for level in state.levels for i in (level.id, *(x.id for x in level.items()))}
+    named: dict[str, tuple[str, ...]] = {}
+    for level_id, hints in missed.items():
+        if level_id in left:
+            for deletion_id, candidates in hints.items():
+                named[deletion_id] = (*named.get(deletion_id, ()), *(i for i in candidates if i in left))
+    return history, tuple(_unchecked(d, named[d.id][:MAX_CANDIDATES]) for d in state.deletions if d.id in named)
+
+
+def _unchecked(d: Deletion, candidates: tuple[str, ...]) -> UncheckedDeletion:
+    return UncheckedDeletion(deletion_id=d.id, element_type=d.element_type, level_id=d.level_id, candidates=candidates)
+
+
+def unchecked_deletions(history: History, done: Proposal) -> tuple[UncheckedDeletion, ...]:
+    """Löschvermerke, die unter den übernommenen Elementen wieder da sein könnten. Ein Konflikt an einem anderen,
+    nicht übernommenen Element ändert daran nichts. Beide Argumente so, wie `accept_proposal` sie zurückgibt."""
+    added: dict[str, set[str]] = {}
+    for outcome in done.outcomes:
+        op = done.operations[outcome.index]
+        if outcome.result == "applied" and isinstance(op, AddElement) and op.level_id is not None:
+            added.setdefault(op.level_id, set()).add(op.element.id)
+    state = history.head.snapshot
+    named: dict[str, tuple[str, ...]] = {}
+    for level_id, new_ids in sorted(added.items()):
+        for hint in open_hints(state, level_id, new_ids, {}):
+            named[hint.deletion.id] = (*named.get(hint.deletion.id, ()), *hint.candidates)
+    return tuple(_unchecked(d, named[d.id][:MAX_CANDIDATES]) for d in state.deletions if d.id in named)
 
 
 def _context(proposal: Proposal, positions: Iterable[int]) -> Context:
@@ -189,7 +254,7 @@ class _Applied:
 
 
 def _apply(history: History, proposal: Proposal, selected: tuple[int, ...] | None,
-           contexts: list[Context], compared: int = 0) -> _Applied:
+           contexts: list[Context], surroundings: Surroundings, compared: int = 0) -> _Applied:
     state = history.head.snapshot
     stamps = {level.id: level.scale_stamp for level in history.get(proposal.base_revision).snapshot.levels}
     # Massstab: bestehende Etagen nur, wenn beide Seiten kalibriert sind
@@ -200,13 +265,16 @@ def _apply(history: History, proposal: Proposal, selected: tuple[int, ...] | Non
         or stamps.get(level.id) != level.scale_stamp
     }
     # eine neue Etage aus der Zeit vor einer Kalibrierung trägt deren Massstab nicht
+    # (auch wenn die kalibrierte Etage inzwischen gelöscht ist)
+    position = next(k for k, r in enumerate(history.revisions) if r.id == proposal.base_revision)
+    latest = {level.id: level.scale_stamp for r in history.revisions[position:] for level in r.snapshot.levels}
     before_calibration = proposal.scale == "calibrated" and any(
-        level.id in stamps and stamps[level.id] != level.scale_stamp for level in state.levels)
+        latest[level_id] != stamp for level_id, stamp in stamps.items())
     existing = {item.id: level.id for level in state.levels for item in level.items()}
     applied: list[Operation] = []
     outcomes: list[Outcome] = []
     overflow: list[Conflict] = []
-    run = Run(base=state, contexts=contexts, overflow=overflow, compared=compared)
+    run = Run(base=state, contexts=contexts, overflow=overflow, compared=compared, surroundings=surroundings)
     for conflict in all_conflicts(history).values():
         run.remember(conflict)
     for position, op in enumerate(proposal.operations):
@@ -253,7 +321,8 @@ def accept_proposal(
         raise OperationRejected("Veraltete Basisrevision")
     outdated = proposal.base_revision != history.head.id
     everything = _context(proposal, range(len(proposal.operations)))
-    done = _apply(history, proposal, selected, [everything])
+    surroundings = Surroundings()
+    done = _apply(history, proposal, selected, [everything], surroundings)
     # Knoten und Wände bestimmen die Umgebung. Was davon nicht übernommen wird, darf sperren, aber nie freigeben:
     # deshalb zählt zusätzlich der Vergleich ohne sie, bis sich daran nichts mehr ändert.
     frame = {k for k, op in enumerate(proposal.operations)
@@ -264,7 +333,8 @@ def accept_proposal(
         if not (frame & seen) - taken:
             break
         seen &= taken | (seen - frame)
-        done = _apply(history, proposal, selected, [everything, _context(proposal, sorted(seen))], done.compared)
+        done = _apply(history, proposal, selected, [everything, _context(proposal, sorted(seen))], surroundings,
+                      done.compared)
     else:
         raise OperationRejected("Vorschlag ist nicht eindeutig prüfbar; bitte aufteilen")
     state, applied, outcomes, overflow = done.state, done.operations, done.outcomes, done.overflow
@@ -308,16 +378,16 @@ def restore(history: History, target_revision: str, *, base_revision: str, user_
     op = RestoreRevision(base_revision=base_revision, target_revision=target_revision, user_id=user_id, at=at)
     head, target = history.head.snapshot, history.get(target_revision).snapshot
     # einmal vergebene IDs bleiben gesperrt, auch wenn die Zielrevision sie nicht kennt
-    retired = (*head.retired_ids, *(element_ids(head) - element_ids(target)))
+    locked = retired(head, element_ids(head) - element_ids(target))
     # dieselbe Löschung bleibt ein Vermerk und behält alle Sichtungen aus beiden Ständen
     deletions = {d.id: d for d in target.deletions}
-    for d in head.deletions:
+    for d, frozen in zip(head.deletions, freeze(head, head.deletions)):
         if d.id in deletions:
-            deletions[d.id] = merge(deletions[d.id], freeze(head, d))
+            deletions[d.id] = merge(deletions[d.id], frozen)
         elif not _is_back(target, d):
-            deletions[d.id] = freeze(head, d)
+            deletions[d.id] = frozen
     try:
-        state = replace(target, sources=head.sources, retired_ids=retired, deletions=tuple(deletions.values()))
+        state = replace(target, sources=head.sources, **locked, deletions=tuple(deletions.values()))
     except ValidationError as error:
         raise OperationRejected(f"Schemaverletzung: {error}") from error
     # Auch Entscheidungen über ausgelagerte oder spätere Konflikte gelten wie im Zielstand

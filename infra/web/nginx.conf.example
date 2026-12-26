@@ -1,0 +1,88 @@
+# BEISPIEL, UNGETESTET: hier stand kein nginx zur Verfügung, nicht einmal `nginx -t` lief.
+# Vor dem ersten Einsatz prüfen: `nginx -t`, Header auf / und /v1 (curl -I), Upload, Freigabelink, Export.
+# Namen, Pfade und Adressen anpassen. Gehört in den http-Block.
+
+# ohne Query: dort stehen Signaturen der Upload-Adressen
+log_format ohne_query '$remote_addr [$time_local] "$request_method $uri" $status $body_bytes_sent $request_time';
+
+upstream immo_api {
+    server 127.0.0.1:8000;  # uvicorn mit --forwarded-allow-ips=<Adresse dieses nginx>
+}
+
+# Unbekannte Namen und Aufrufe über die IP: Verbindung ohne Antwort schliessen.
+server {
+    listen 80 default_server;
+    server_name _;
+    access_log off;
+    return 444;
+}
+
+server {
+    listen 443 ssl default_server;
+    server_name _;
+    ssl_reject_handshake on;  # ab nginx 1.19.4; braucht kein Zertifikat und verrät keines
+    access_log off;
+    return 444;  # richtiger Name im TLS-Handshake, aber fremder Host-Header
+}
+
+server {
+    listen 80;
+    server_name immo.example.invalid;
+    access_log off;
+    return 301 https://immo.example.invalid$request_uri;  # fester Name, nie $host
+}
+
+# HSTS unten mit includeSubDomains: gilt ein Jahr lang für ALLE Subdomains dieses Namens und lässt sich in Browsern
+# nicht rasch zurücknehmen. Nur stehen lassen, wenn jede davon https spricht, sonst an beiden Stellen
+# entfernen. Zum Einstieg ein kurzes max-age (z. B. 300) wählen.
+
+server {
+    listen 443 ssl;
+    http2 on;  # ab nginx 1.25.1, vorher `listen 443 ssl http2`
+    server_name immo.example.invalid;
+    server_tokens off;
+    access_log /var/log/nginx/immo.log ohne_query;
+    error_log /var/log/nginx/immo-error.log crit;  # tiefere Stufen schreiben die Anfragezeile samt Query
+
+    ssl_certificate     /etc/ssl/immo/fullchain.pem;
+    ssl_certificate_key /etc/ssl/immo/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    root /srv/immo/web;  # Inhalt von apps/web/dist
+
+    # add_header wird nicht vererbt, sobald ein location-Block eigene Zeilen hat: deshalb je Block vollständig.
+    location / {
+        try_files $uri /index.html;
+        # gleich wie SECURITY_HEADERS in apps/web/vite.config.ts; mit Anmeldung (Q-09) den Aussteller in connect-src
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Robots-Tag "noindex" always;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    # Die API setzt Cache-Control, Referrer-Policy und die CSP ihrer Dateien selbst.
+    location /v1/ {
+        proxy_pass http://immo_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        # überschreiben, nicht ergänzen: sonst fälschen Aufrufer ihre Adresse und umgehen Ratenlimits
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Forwarded "";
+        # nichts zwischenspeichern: Dateien sind vertraulich, und die API misst die Übertragungszeit selbst
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_max_temp_file_size 0;
+        proxy_read_timeout 900s;
+        proxy_send_timeout 900s;
+        client_max_body_size 1m;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+        location /v1/uploads/ {
+            proxy_pass http://immo_api;
+            client_max_body_size 40m;  # wie max_upload_bytes
+        }
+    }
+}

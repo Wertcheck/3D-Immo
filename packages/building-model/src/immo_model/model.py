@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import hashlib
+from base64 import b64decode, b64encode
+from collections.abc import Iterable, Iterator
+from functools import lru_cache
 from typing import Annotated, Any, Generic, Literal, TypeVar
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
@@ -296,15 +299,17 @@ class Sighting(Frozen):
     host: FewPoints = ()
     """Endpunkte der Wirtswand einer Öffnung."""
     size: PosMm | None = None
+    edges: Annotated[tuple[Point, ...], Field(max_length=2 * lim.EDGES_STORED)] = ()
+    """Treppe und festes Element: längste Aussenkanten als Punktpaare."""
 
     def weight(self) -> int:
-        return len(self.geometry) + len(self.around) + len(self.host)
+        return len(self.geometry) + len(self.around) + len(self.host) + len(self.edges)
 
 
 Certainty = Literal["certain", "likely", "uncertain"]
 Reason = Literal[
     "same_id", "same_place", "same_surroundings", "few_surroundings", "moved", "same_host", "same_shape",
-    "other_shape", "other_type", "other_scale", "same_level", "other_level", "same_source", "other_source",
+    "other_shape", "other_type", "on_edge", "other_scale", "same_level", "other_level", "same_source", "other_source",
     "unknown_source"]
 
 
@@ -356,6 +361,19 @@ class Georeference(Frozen):
     north_angle_deg: Annotated[float, Field(ge=0, lt=360), AfterValidator(lambda v: v + 0.0)]
 
 
+@lru_cache(maxsize=4)
+def _hashes(packed: str) -> frozenset[bytes]:
+    raw, size = b64decode(packed, validate=True), lim.RETIRED_BYTES
+    if len(raw) % size:
+        raise ValueError("Unvollständige Prüfsumme")
+    return frozenset(raw[k:k + size] for k in range(0, len(raw), size))
+
+
+def _packed(value: str) -> str:
+    _hashes(value)
+    return value
+
+
 class Building(Frozen):
     schema_version: Literal["1.0"] = SCHEMA_VERSION
     id: Id
@@ -366,7 +384,13 @@ class Building(Frozen):
     deletions: Annotated[tuple[Deletion, ...], Field(max_length=lim.MAX_DELETIONS), ById] = ()
     conflicts: Annotated[tuple[Conflict, ...], Field(max_length=lim.MAX_CONFLICTS), ById] = ()
     retired_ids: Annotated[tuple[Id, ...], Field(max_length=lim.MAX_RETIRED_IDS), AfterValidator(lambda v: tuple(sorted(set(v))))] = ()
-    """Entfernte Element-IDs; werden nie für etwas anderes wiederverwendet."""
+    """Entfernte Element-IDs; werden nie für etwas anderes wiederverwendet. Prüfen mit `is_retired`."""
+    retired_hashes: Annotated[str, Field(max_length=4 * -(-lim.MAX_RETIRED_HASHES * lim.RETIRED_BYTES // 3),
+                                         pattern=r"^[A-Za-z0-9+/]*={0,2}$"), AfterValidator(_packed)] = ""
+    """Ältere entfernte IDs, verdichtet: sortierte Anfänge ihrer SHA-256-Summen, Base64."""
+
+    def is_retired(self, element_id: str) -> bool:
+        return element_id in self.retired_ids or _retired_hash(element_id) in _hashes(self.retired_hashes)
 
     @model_validator(mode="after")
     def _totals(self) -> Building:
@@ -390,6 +414,19 @@ class Building(Frozen):
                for d in self.deletions) > lim.MAX_DELETION_POINTS:
             raise ValueError("Zu viele Punkte und Bezüge in Löschvermerken")
         return self
+
+
+def _retired_hash(element_id: str) -> bytes:
+    return hashlib.sha256(element_id.encode()).digest()[:lim.RETIRED_BYTES]
+
+
+def retired(building: Building, more: Iterable[str]) -> dict[str, Any]:
+    """Felder von `building` mit weiteren gesperrten IDs. Passen sie nicht mehr im Klartext, werden alle verdichtet."""
+    names = {*building.retired_ids, *more}
+    if len(names) <= lim.MAX_RETIRED_IDS:
+        return {"retired_ids": tuple(names), "retired_hashes": building.retired_hashes}
+    packed = b"".join(sorted(_hashes(building.retired_hashes) | set(map(_retired_hash, names))))
+    return {"retired_ids": (), "retired_hashes": b64encode(packed).decode()}
 
 
 def points_of(value: Any) -> int:

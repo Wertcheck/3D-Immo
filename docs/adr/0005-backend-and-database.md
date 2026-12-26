@@ -24,3 +24,7 @@ Zwei Sprachen; Typen werden aus OpenAPI und Modellschema generiert.
 ## Neu bewerten, wenn
 
 Standortsuche oder mandantenübergreifende Geoabfragen kommen hinzu.
+
+## Nachtrag 2026-12-25
+
+Umgesetzt mit FastAPI und PostgreSQL 16 ohne PostGIS. Abweichung: Die Typen der Web-App (`apps/web/src/api`, `src/model/types.ts`) sind von Hand geschrieben, nicht generiert, weil Operationen im OpenAPI-Schema untypisiert sind; das Modell prüft sie selbst. Absicherung: Vertragstest gegen das OpenAPI-Schema (in der CI) und E2E gegen die echte API (nur von Hand, die CI startet keinen Browser).

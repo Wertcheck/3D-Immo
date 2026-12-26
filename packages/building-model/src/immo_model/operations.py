@@ -10,15 +10,20 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, ValidationError
 
 from . import geometry as g
-from .identity import Run, TooManyComparisons, freeze, is_repeat, learn, match_deletion, observe, placement_of
-from .invariants import Index, Violation, confirmed, measurement_fits, violations, wall_length_floor
+from .disclosure import open_hints
+from .identity import (
+    Run, TooManyComparisons, freeze, is_repeat, learn, match_deletion, observe, placement_of, returned,
+)
+from .invariants import Index, Violation, confirmed, measurement_fits, node_on_wall, violations, wall_length_floor
 from .model import (
     COLLECTIONS, AnyElement, AttrValue, Author, Building, Conflict, Deletion, Frozen, Id, Item, Level, Measurement,
-    Meta, NodeRef, OpeningEdgeRef, Point, PosMm, Provenance, Ref, Sighting, Source, Sourced, SurfaceRef, Text,
-    Timestamp, Verification, WallSideRef, attributes, conflict_weight, element_ids, replace,
+    Meta, Node, NodeRef, Opening, OpeningEdgeRef, Point, PosMm, Provenance, Ref, Sighting, Source, Sourced, Space, SurfaceRef, Text,
+    Timestamp, Verification, Wall, WallSideRef, attributes, conflict_weight, element_ids, is_protected, replace, retired,
 )
+from .splitting import CannotSplit, Split, on_axis
 from .tolerances import (
     MAX_CONFLICT_POINTS, MAX_CONFLICTS, MAX_LEVEL_POINTS, MAX_PROPOSAL_POINTS, MEASUREMENT_TOLERANCE_MM,
+    RECHECK_COMPARISONS,
 )
 
 
@@ -61,6 +66,25 @@ class DeleteElement(OpBase):
     element_id: Id
 
 
+class DeleteLevel(OpBase):
+    """Verwirft eine Etage mit allem darauf. Kein Löschvermerk je Element; frühere bleiben (ADR-0014)."""
+
+    op: Literal["DeleteLevel"] = "DeleteLevel"
+    level_id: Id
+
+
+class SplitWall(OpBase):
+    """Teilt eine Wand an einem Knoten. Beide Teile erben alles; gelöscht wird dabei nichts, also kein Löschvermerk."""
+
+    op: Literal["SplitWall"] = "SplitWall"
+    wall_id: Id
+    node_id: Id
+    position: Point | None = None
+    """Gesetzt: der Knoten entsteht hier, auf die Wandachse gerundet. Sonst ein vorhandener Knoten auf der Achse."""
+    new_wall_ids: tuple[Id, Id]
+    """Teil am Startknoten, Teil am Endknoten."""
+
+
 class SetAttribute(OpBase):
     op: Literal["SetAttribute"] = "SetAttribute"
     element_id: Id
@@ -98,13 +122,13 @@ class ResolveConflict(OpBase):
 
 
 Operation = Annotated[
-    AddSource | DeleteSource | AddElement | DeleteElement | SetAttribute | MoveNode
+    AddSource | DeleteSource | AddElement | DeleteElement | DeleteLevel | SplitWall | SetAttribute | MoveNode
     | ConfirmMeasurement | CalibrateScale | ResolveConflict,
     Field(discriminator="op"),
 ]
 
 #: AddSource: sonst könnte sich die Automatik die "andere Quelle" der Löschsperre selbst anlegen
-USER_ONLY = (AddSource, DeleteSource, ConfirmMeasurement, CalibrateScale, ResolveConflict)
+USER_ONLY = (AddSource, DeleteSource, DeleteLevel, SplitWall, ConfirmMeasurement, CalibrateScale, ResolveConflict)
 
 
 def find(building: Building, element_id: str) -> tuple[Level, Item | Level] | None:
@@ -237,7 +261,7 @@ def _conflict(building: Building, run: Run, **fields: Any) -> Building:
 
 def _reusable(building: Building, element: Item | Level) -> bool:
     """Eine entfernte ID nur für dasselbe, mit Löschvermerk belegte Element."""
-    return element.id not in building.retired_ids or any(
+    return not building.is_retired(element.id) or any(
         d.element_id == element.id and d.element_type == element.type for d in building.deletions)
 
 
@@ -312,7 +336,7 @@ def _add(building: Building, op: AddElement, run: Run) -> Building:
                 and measurement_fits(level, Index(level), element) is None):
             raise OperationRejected("Bezüge nicht auflösbar oder nicht unterstützt")
 
-    if not _reusable(building, element) or (op.author == "user" and element.id in building.retired_ids):
+    if not _reusable(building, element) or (op.author == "user" and building.is_retired(element.id)):
         raise OperationRejected("Entfernte ID nicht wiederverwenden")
     parallel = (op.author != "user" and isinstance(element, Level)
                 and any(_parallel(x, element) for x in building.levels))
@@ -372,10 +396,19 @@ def _measures(m: Measurement, element_id: str) -> bool:
     )
 
 
+def freeze_some(building: Building, gone: set[str] | None, level_id: str | None = None) -> tuple[Deletion, ...]:
+    """Alle Vermerke; wessen Bezüge verschwinden (`gone` oder die ganze Etage), mit der heutigen Lage."""
+    def affected(d: Deletion) -> bool:
+        return d.placement is not None and (d.level_id == level_id if gone is None else bool(gone & d.placement.ids()))
+
+    frozen = {d.id: d for d in freeze(building, filter(affected, building.deletions))}
+    return tuple(frozen.get(d.id, d) for d in building.deletions)
+
+
 def _delete(building: Building, op: DeleteElement, run: Run) -> Building:
     level, element = _require(building, op.element_id)
     if isinstance(element, Level):
-        raise OperationRejected("Etagen löschen ist nicht umgesetzt")
+        raise OperationRejected("Etagen nur mit DeleteLevel löschen")
     if op.author != "user":
         # Automatisches Löschen ist immer ein Konflikt
         return _conflict(building, run, kind="existence", element_id=element.id, element_type=element.type,
@@ -400,8 +433,7 @@ def _delete(building: Building, op: DeleteElement, run: Run) -> Building:
         )
     result = _with_level(building, replace(level, **changes))
     assert op.user_id is not None
-    kept = tuple(freeze(building, d) if d.placement and element.id in d.placement.ids() else d
-                 for d in building.deletions)
+    kept = freeze_some(building, {element.id})
     deletion = Deletion(
         id=deletion_id(element.id, op.base_revision, {d.id for d in kept}), element_id=element.id,
         element_type=element.type,
@@ -409,6 +441,139 @@ def _delete(building: Building, op: DeleteElement, run: Run) -> Building:
         placement=None if at is None else replace(at, scale_stamp=level.scale_stamp), sightings=(seen,),
     )
     return replace(result, deletions=(*kept, deletion))
+
+
+def moot(conflict: Conflict, level_id: str) -> bool:
+    """Offen, aber mit dieser Etage gegenstandslos."""
+    return conflict.status == "open" and conflict.level_id == level_id
+
+
+def _delete_level(building: Building, op: DeleteLevel) -> Building:
+    level = next((x for x in building.levels if x.id == op.level_id), None)
+    if level is None:
+        raise OperationRejected(f"Etage {op.level_id} existiert nicht")
+    stairs = [s.id for x in building.levels if x is not level for s in x.stairs if level.id in (s.from_level, s.to_level)]
+    if stairs:
+        raise OperationRejected(f"Treppen anderer Etagen führen dorthin: {stairs[:20]}")
+    kept = [x.id for x in (level, *level.items()) if is_protected(x)]
+    if kept and not op.confirm_supersede:
+        raise OperationRejected(
+            f"Auf der Etage liegt Bestätigtes ({len(kept)}): {kept[:20]}; Bestätigung erforderlich")
+    return replace(
+        building, levels=tuple(x for x in building.levels if x is not level),
+        # mit der Etage verschwinden die Bezüge der früheren Vermerke: vorher die heutige Lage festhalten
+        deletions=freeze_some(building, None, level.id),
+        # erledigt ohne Entscheidung (`resolution` bleibt leer)
+        conflicts=tuple(replace(c, status="resolved") if moot(c, level.id) else c for c in building.conflicts))
+
+
+def _split(building: Building, op: SplitWall, run: Run) -> Building:
+    level, wall = _require(building, op.wall_id)
+    if not isinstance(wall, Wall):
+        raise OperationRejected(f"{op.wall_id} ist keine Wand")
+    fresh = [*op.new_wall_ids, *([op.node_id] if op.position is not None else [])]
+    if len({*op.new_wall_ids, op.node_id}) != 3:
+        raise OperationRejected("Neue Wände und Knoten brauchen verschiedene IDs")
+    for i in fresh:
+        if find(building, i) is not None:
+            raise OperationRejected(f"ID {i} ist vergeben")
+        if building.is_retired(i):
+            raise OperationRejected("Entfernte ID nicht wiederverwenden")
+    a, b = Index(level).axis(wall)
+    if op.position is not None:
+        point = on_axis(op.position, a, b) if node_on_wall(op.position.xy, a, b) else op.position
+        node = Node(id=op.node_id, existence=Meta(**_user_meta(op)), position=Sourced[Point](value=point, **_user_meta(op)))
+        level = replace(level, nodes=(*level.nodes, node))
+    else:
+        known = next((n for n in level.nodes if n.id == op.node_id), None)
+        if known is None:
+            raise OperationRejected(f"Knoten {op.node_id} gibt es auf dieser Etage nicht")
+        node = known
+    at = node.position.value.xy
+    if not node_on_wall(at, a, b):
+        raise OperationRejected("Teilungsstelle liegt nicht auf der Wandachse")
+    if node.id in (wall.start_node, wall.end_node) or at in (a, b):
+        raise OperationRejected("Teilungsstelle ist ein Ende der Wand")
+    split = Split(level, wall, node, op.new_wall_ids)
+    try:
+        after = split.result()
+    except CannotSplit as error:
+        raise OperationRejected(str(error)) from None
+    result = _with_level(building, after)
+
+    # Frühere Löschvermerke folgen ihrer Wand; wessen Stelle zerfällt, behält ihre letzte Lage fest
+    marks = []
+    for d, frozen in zip(building.deletions, freeze_some(building, {wall.id})):
+        current = d.placement is not None and d.placement.scale_stamp == level.scale_stamp and d.level_id == level.id
+        moved = split.placement(d.placement) if current and d.placement is not None else d.placement
+        marks.append(frozen if moved is None else replace(d, placement=moved))
+    result = replace(result, deletions=tuple(marks))
+    return _split_conflicts(building, result, split, run)
+
+
+def _split_conflicts(before: Building, building: Building, split: Split, run: Run) -> Building:
+    """Offene Konflikte folgen ihrem Element. Betrifft einer die Wand selbst, gilt die Frage danach für beide Teile:
+    sonst liesse sich eine offene Rückfrage durch Teilen loswerden."""
+    level = next(x for x in building.levels if x.id == split.level.id)
+    old = {x.id: x for x in split.level.items()}
+    new = {x.id: x for x in level.items()}
+
+    def element(x: AnyElement | None) -> AnyElement | None:
+        if x is None or isinstance(x, Level):
+            return x
+        if x.id in new and old.get(x.id) == x:
+            return new[x.id]
+        match x:
+            case Opening():
+                place = split.on_wall(x.offset.value, x.width.value) if x.host_wall == split.wall.id else None
+                return x if place is None else replace(x, host_wall=place[0], offset=replace(x.offset, value=place[1]))
+            case Space():
+                return split.space(x)
+            case Measurement():
+                return split.measurement(x)
+        return x
+
+    def value(c: Conflict) -> dict[str, Any]:
+        if c.field == "boundary":
+            return {name: replace(v, value=split.rings(v.value)) for name in ("existing", "proposed")
+                    if (v := getattr(c, name)) is not None}
+        host, now = old.get(c.element_id), new.get(c.element_id)
+        if (c.field == "offset" and isinstance(host, Opening) and isinstance(now, Opening)
+                and host.host_wall == split.wall.id and c.existing and c.proposed
+                and isinstance(c.proposed.value, int)):
+            shift = now.offset.value - host.offset.value
+            moved = c.proposed.value + shift
+            if c.existing.value == host.offset.value and moved >= 0:
+                return {"existing": replace(c.existing, value=now.offset.value), "proposed": replace(c.proposed, value=moved)}
+        return {}  # passt nicht auf den Teil: der Konflikt ist danach veraltet
+
+    state = {c.id for c in before.conflicts}
+    outside = [c for c in run.known.values() if c.id not in state] if run.overflow is not None else []
+    for c in (*before.conflicts, *outside):
+        returned_wall = c.element_id == split.wall.id and c.existing_element is not None and c.deletion_id is not None
+        if c.status != "open" or c.level_id != level.id or (
+                c.scale_stamp != level.scale_stamp and not returned_wall):  # veraltete Vorschläge bleiben veraltet
+            continue
+        changes: dict[str, Any] = {"existing_element": element(c.existing_element),
+                                   "proposed_element": element(c.proposed_element), **value(c)}
+        if c.element_id == split.wall.id:
+            one, two = split.halves
+            changes["element_id"] = one.id
+            same = returned_wall or c.existing_element == split.wall
+            if same:
+                changes["existing_element"] = one
+            building = _conflict(building, run, **{
+                **{k: v for k, v in dict(c).items() if k not in ("id", "scale_stamp")},
+                "element_id": two.id, **({"existing_element": two} if same else {})})
+        followed = replace(c, **changes)
+        if followed == c:
+            continue
+        if c.id in state:
+            building = replace(building, conflicts=tuple(followed if x.id == c.id else x for x in building.conflicts))
+        if run.overflow is not None and all(x.id != c.id for x in building.conflicts):
+            run.overflow[:] = [*(x for x in run.overflow if x.id != c.id), followed]
+    run.raised = run.repeated = None
+    return building
 
 
 def _set(building: Building, op: OpBase, element_id: str, field: str, value: AttrValue, meta: Meta | None,
@@ -465,11 +630,11 @@ def _confirm(building: Building, op: ConfirmMeasurement) -> Building:
     return _put(building, level.id, replace(element, value=value, status="active"))
 
 
-def _calibrate(building: Building, op: CalibrateScale) -> Building:
+def _calibrate(building: Building, op: CalibrateScale, run: Run) -> Building:
     level = next((x for x in building.levels if x.id == op.level_id), None)
     if level is None:
         raise OperationRejected("Etage existiert nicht")
-    if find(building, op.measurement_id) is not None or op.measurement_id in building.retired_ids:
+    if find(building, op.measurement_id) is not None or building.is_retired(op.measurement_id):
         raise OperationRejected("Mass-ID ist vergeben")
     index = Index(level)
     a, b = op.first, op.second
@@ -536,8 +701,8 @@ def _calibrate(building: Building, op: CalibrateScale) -> Building:
             return x
         return replace(x, geometry=tuple(pt(p) for p in x.geometry), around=tuple(pt(p) for p in x.around),
                        center=None if x.center is None else pt(x.center), form=tuple(num(v) for v in x.form),
-                       host=tuple(pt(p) for p in x.host), recalibrated=x.calibrated, calibrated=True,
-                       scale_stamp=new_level.scale_stamp)
+                       host=tuple(pt(p) for p in x.host), edges=tuple(pt(p) for p in x.edges),
+                       recalibrated=x.calibrated, calibrated=True, scale_stamp=new_level.scale_stamp)
 
     def rescaled(d: Deletion) -> Deletion:
         at = d.placement
@@ -547,7 +712,84 @@ def _calibrate(building: Building, op: CalibrateScale) -> Building:
                 at = replace(at, offset=num(at.offset), width=max(1, num(at.width)))
         return replace(d, placement=at, sightings=tuple(seen(x) for x in d.sightings))
 
-    return replace(result, deletions=tuple(rescaled(d) for d in result.deletions))
+    newly = frozenset(d.id for d in result.deletions if any(
+        not x.calibrated and (x.level_id, x.scale_stamp) == (level.id, level.scale_stamp) for x in d.sightings))
+    return _recheck(replace(result, deletions=tuple(rescaled(d) for d in result.deletions)), level.id, newly, run)
+
+
+def _recheck(building: Building, level_id: str, newly: frozenset[str], run: Run) -> Building:
+    """Mit Massstab lässt sich mehr vergleichen als bei der Übernahme. Treffer werden offene Konflikte am
+    bestehenden Element; nichts verschwindet und das Kalibrieren wird deswegen nie abgewiesen."""
+    if run.overflow is None:
+        run.overflow = []
+    found, skipped = returned(building, level_id, newly, RECHECK_COMPARISONS)
+    for item in found:
+        if any(c.status == "open" and c.existing_element is not None and c.element_id == item.element.id
+               for c in run.of_deletion(item.match.deletion_id)):
+            continue
+        # die Punkte aller Etagen zusammen bleiben unter der Grenze, an der _conflict abweist
+        building = _conflict(
+            building, run, kind="existence", element_id=item.element.id, element_type=item.element.type,
+            level_id=item.level.id, existing_element=item.element, deletion_id=item.match.deletion_id,
+            certainty=item.match.certainty, reasons=item.match.reasons, sighting=item.sighting)
+    run.raised = run.repeated = None  # gehört zu keiner Neuanlage
+    level = next(x for x in building.levels if x.id == level_id)
+    settled = {}
+    for d in building.deletions:
+        asked = {c.element_id for c in run.of_deletion(d.id) if c.existing_element is not None}
+        if asked:  # was daran hängt, verschwindet mit ihm
+            settled[d.id] = asked.union(*(dependents(building, i) for i in asked))
+    hints = open_hints(building, level_id, {x.id for x in level.items() if not x.existence.protected}, settled,
+                       limit=RECHECK_COMPARISONS, recheck=True)
+    named = {h.deletion.id: h.candidates for h in hints}
+    # auf anderen Etagen, die dieses Kalibrieren vergleichbar macht, zählt nur Budgetmangel; ihre Hinweise bestehen
+    for d in building.deletions:
+        if d.id in skipped and d.id in newly:
+            named.setdefault(d.id, ())
+    run.unchecked = tuple(sorted(named.items()))
+    return building
+
+
+def dependents(building: Building, element_id: str) -> tuple[str, ...]:
+    """Was ohne dieses Element nicht bestehen kann (Öffnungen, Räume, Material, bei Knoten auch Wände).
+    Verschwindet mit ihm, wenn ein Konflikt nach dem Kalibrieren mit "bleibt gelöscht" gelöst wird."""
+    found = find(building, element_id)
+    if found is None or isinstance(found[1], Level):
+        return ()
+    out: list[str] = []
+    todo = [element_id]
+    while todo:
+        for i in _references(found[0], todo.pop()):
+            if i not in out:
+                out.append(i)
+                todo.append(i)
+    return tuple(sorted(out))
+
+
+def _stays_deleted(building: Building, conflict: Conflict, op: ResolveConflict) -> Building:
+    """Entfernt das wiedergekehrte Element samt dem, was nur automatisch daran hängt. Es bleibt derselbe
+    Löschvermerk; er lernt die Fundstelle."""
+    found = find(building, conflict.element_id)
+    seen = conflict.sighting
+    if found is not None and not isinstance(found[1], Level):
+        level, element = found[0], found[1]
+        gone = {element.id, *dependents(building, element.id)}
+        kept = [x.id for x in level.items() if x.id in gone and x.id != element.id and is_protected(x)]
+        if kept:
+            raise OperationRejected(f"Daran hängt Bestätigtes: {kept[:20]}")
+        measures = {m.id for m in level.measurements if m.id not in gone and any(_measures(m, i) for i in gone)}
+        if any(m.id in measures and confirmed(m) for m in level.measurements) and not op.confirm_supersede:
+            raise OperationRejected("Bestätigtes Mass betroffen; Bestätigung erforderlich")
+        seen = observe(level, Index(level), element)
+        smaller = replace(level, **{
+            name: tuple(x for x in getattr(level, name) if x.id not in gone) for name in COLLECTIONS.values()})
+        smaller = replace(smaller, measurements=tuple(
+            replace(m, status="superseded") if m.id in measures else m for m in smaller.measurements))
+        building = replace(_with_level(building, smaller), **retired(building, gone), deletions=freeze_some(building, gone))
+    if seen is None:
+        return building
+    return replace(building, deletions=tuple(
+        learn(d, seen) if d.id == conflict.deletion_id else d for d in building.deletions))
 
 
 def _raise_to_confirmed(meta: Meta) -> Any:
@@ -593,6 +835,8 @@ def _resolve(building: Building, op: ResolveConflict, run: Run) -> Building:
             # "bleibt gelöscht" gilt auch für diese Sichtung: spätere Läufe treffen sie direkt
             result = replace(building, deletions=tuple(
                 learn(d, conflict.sighting) if d.id == conflict.deletion_id else d for d in building.deletions))
+    elif take and conflict.deletion_id is not None:  # nach dem Kalibrieren als Gelöschtes erkannt
+        result = _stays_deleted(building, conflict, op)
     else:  # vorgeschlagene Löschung
         found = find(building, conflict.element_id)
         if take:
@@ -626,6 +870,10 @@ def _dispatch(building: Building, op: Operation, run: Run) -> Building:
             return _add(building, op, run)
         case DeleteElement():
             return _delete(building, op, run)
+        case DeleteLevel():
+            return _delete_level(building, op)
+        case SplitWall():
+            return _split(building, op, run)
         case SetAttribute():
             return _set(building, op, op.element_id, op.field, op.value, op.meta, run)
         case MoveNode():
@@ -636,7 +884,7 @@ def _dispatch(building: Building, op: Operation, run: Run) -> Building:
         case ConfirmMeasurement():
             return _confirm(building, op)
         case CalibrateScale():
-            return _calibrate(building, op)
+            return _calibrate(building, op, run)
         case ResolveConflict():
             return _resolve(building, op, run)
 
@@ -661,7 +909,7 @@ def apply_operation(building: Building, op: Operation, run: Run | None = None) -
         found = violations(result, building)
         broken = [v for v in found if v.invariant == 7]
         if broken and op.author == "user" and op.confirm_supersede and isinstance(
-                op, (SetAttribute, MoveNode, ResolveConflict)):
+                op, (SetAttribute, MoveNode, ResolveConflict, SplitWall)):
             ids = {v.element_id for v in broken}
             # nur bereits bestehende Masse dürfen ungültig werden
             old = {m.id for level in building.levels for m in level.measurements}
@@ -672,7 +920,7 @@ def apply_operation(building: Building, op: Operation, run: Run | None = None) -
                 found = violations(result, building)
         removed = element_ids(building) - element_ids(result)
         if removed:
-            result = replace(result, retired_ids=(*result.retired_ids, *removed))
+            result = replace(result, **retired(result, removed))
     except ValidationError as error:
         raise OperationRejected(f"Schemaverletzung: {error}") from error
     if found:

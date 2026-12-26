@@ -20,6 +20,9 @@
 | Mobile Capture | nativ (Swift, Kotlin) | 0008 |
 | Mandanten | gemeinsames Schema mit Row-Level Security | 0009 |
 | Lizenzen | Gate vor jeder Abhängigkeit | 0011 |
+| Gelöschtes wiedererkennen | Löschvermerke, Konflikt oder Offenlegung | 0014 |
+| Modellschema | bis zu echten Daten nur additive Änderungen, dann eingefroren | 0015 |
+| Geometrie im Browser | zweite Fassung, massgeblich ist Python | 0016 |
 
 ## Vorgeschlagen: in Phase 0 zu bestätigen
 

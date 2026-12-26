@@ -1,6 +1,6 @@
 # Security und Datenschutz
 
-Status: Zielvorgaben. Nichts davon ist implementiert. Keine Rechtsberatung; die rechtlichen Punkte brauchen juristische Prüfung.
+Status: Zielvorgaben. Umgesetzt ist, was `services/api/README.md` als umgesetzt nennt (u. a. Mandantentrennung, Rollen, geprüfte Uploads, Vorschau statt Download, Löschung, Export); einzelne Hinweise "nicht implementiert" unten stammen vom 2026-12-24. Keine Rechtsberatung; die rechtlichen Punkte brauchen juristische Prüfung.
 
 ## Schutzgüter
 
@@ -38,7 +38,7 @@ Fotos und Scans bewohnter Räume (Personen, Dokumente, Wertgegenstände), Adress
 
 ### Rechtematrix
 
-Nicht genannte Aktionen sind verweigert. **Beschlossen** sind die Freigabezeilen; **bestätigt** bzw. **beschlossen** (Q-16) sind die Zeilen zu Originalen, zum Viewer-Zugriff und zur Quellvideo-Wiedergabe. Beides ist technisch **noch nicht implementiert**. Alle anderen sind offene Vorschläge; bis zu einer Entscheidung gelten sie als Höchstumfang, Lockerungen nur durch den Nutzer. Durchgesetzt wird serverseitig.
+Nicht genannte Aktionen sind verweigert. **Beschlossen** sind die Freigabezeilen; **bestätigt** bzw. **beschlossen** (Q-16) sind die Zeilen zu Originalen, zum Viewer-Zugriff und zur Quellvideo-Wiedergabe. Stand 2026-12-25: An der API umgesetzt sind Freigabelinks auf abgeleitete Inhalte und der Original-Zugriff nur für Owner bei Grundrissen und Fotos; alles zu Video fehlt. Alle anderen sind offene Vorschläge; bis zu einer Entscheidung gelten sie als Höchstumfang, Lockerungen nur durch den Nutzer. Durchgesetzt wird serverseitig.
 
 | Aktion | Owner | Editor | Viewer | Stand |
 |---|---|---|---|---|
@@ -59,7 +59,7 @@ Nicht genannte Aktionen sind verweigert. **Beschlossen** sind die Freigabezeilen
 | Einzelne Dateien und Quellen löschen (auch bereinigte Videos) | ja | nein | nein | Vorschlag |
 | Datenexport des Mandanten, Projekt oder Mandant löschen, Mitglieder verwalten | ja | nein | nein | Vorschlag |
 
-**Vorschau statt Download** (bestätigt, Q-16; nicht implementiert): Editoren erhalten nur serverseitig erzeugte Vorschauen. Die Ausgestaltung ist Vorgabe des Leads: verkleinertes Rasterbild ohne EXIF, Textebene und Anhänge, feste Höchstauflösung auch für Ausschnitte und Seiten, keine URL auf das Original (auch bei Scans und Belegen; ein Scan erscheint nur als Rasterbild), Rechteprüfung je Abruf, `no-store` (auch für Originaltexturen an Owner), Ratenlimit. Für Kalibrierung und Korrektur wird die Koordinatentransformation der Vorschau zum Original gespeichert. Jeder Zugriff auf Originaldateien und Vorschauen wird protokolliert. Kein anderer Weg (Export, Datenexport, Cache, Vorschaubild, Speicherpfad, Metadaten, Worker-URL) darf Editoren oder Viewern das Original liefern.
+**Vorschau statt Download** (bestätigt, Q-16; für Grundrisse und Fotos umgesetzt, für Scans, Belege und Video nicht): Editoren erhalten nur serverseitig erzeugte Vorschauen. Die Ausgestaltung ist Vorgabe des Leads: verkleinertes Rasterbild ohne EXIF, Textebene und Anhänge, feste Höchstauflösung auch für Ausschnitte und Seiten, keine URL auf das Original (auch bei Scans und Belegen; ein Scan erscheint nur als Rasterbild), Rechteprüfung je Abruf, `no-store` (auch für Originaltexturen an Owner), Ratenlimit. Für Kalibrierung und Korrektur wird die Koordinatentransformation der Vorschau zum Original gespeichert. Jeder Zugriff auf Originaldateien und Vorschauen wird protokolliert. Kein anderer Weg (Export, Datenexport, Cache, Vorschaubild, Speicherpfad, Metadaten, Worker-URL) darf Editoren oder Viewern das Original liefern.
 
 **Quellvideo** (beschlossen; nicht implementiert): Die Wiedergabe ist nur Ownern erlaubt. Die Vorschauregel gilt nicht für Videos, weder als Stream noch als Ausschnitt, Einzelbildfolge oder Vorschaubild; Editoren erhalten keine abgeleitete Wiedergabeberechtigung. Der Original-Video-Upload ist für niemanden abrufbar (nur Quarantäne).
 
@@ -88,7 +88,7 @@ Restrisiko: Bereinigte Texturen können Übersehenes enthalten; Screenshots lass
 
 ## Freigaben
 
-**Status:** Rollen, Inhalte, der Ausschluss indirekter Wege, URL-Gültigkeit und die Einstufung von FR-46 als Kann-Anforderung sind **beschlossene Anforderungen**. Ihre technische Durchsetzung ist **noch nicht implementiert**. Die Höchstlaufzeit der Quellvideo-Freigabe ist noch nicht festgelegt. Die technischen Schutzmaßnahmen (Token, Protokolle) und Regel 6 sind Vorgaben des Leads, keine Nutzerentscheidung.
+**Status:** Rollen, Inhalte, der Ausschluss indirekter Wege, URL-Gültigkeit und die Einstufung von FR-46 als Kann-Anforderung sind **beschlossene Anforderungen**. Umgesetzt (2026-12-25, modellintern geprüft) sind Freigabelinks auf Pläne und 3D-Modelle; Fotos, Video und deren Unkenntlichmachung sind nicht umgesetzt und nicht freigebbar. Vorläufig gelten höchstens 30 Tage und das Ende mit dem Recht des Erstellers (Q-17, Q-18 offen). Die Höchstlaufzeit der Quellvideo-Freigabe ist noch nicht festgelegt. Die technischen Schutzmaßnahmen (Token, Protokolle) und Regel 6 sind Vorgaben des Leads, keine Nutzerentscheidung.
 
 **Begriffe:** *Original-Video-Upload* (mit Ton und Standort, nur Quarantäne), *bereinigtes Quellvideo* (nur Videospur, Projektquelle), *abgeleitete Inhalte* (3D-Modell, Besichtigung, Renderings, Grundrisse).
 
@@ -131,6 +131,10 @@ Die Unkenntlichmachung läuft als eigener Schritt in einem CPU-Worker innerhalb 
 - Konto- und Mandantenlöschung sowie Datenexport als Funktionen (ab Phase 1).
 - Drittlandtransfer nur mit geprüfter Grundlage; Verfahren für Datenschutzvorfälle mit 72-Stunden-Meldefrist vor dem ersten externen Nutzer.
 - Vor Produktivbetrieb: Verarbeitungsverzeichnis, ggf. Datenschutz-Folgenabschätzung.
+
+## Private-First (Entscheidung vom 2026-12-26)
+
+Ziel ist zunächst die private Nutzung durch eine Person. Alle Maßnahmen dieses Dokuments gelten weiter; ein Teil wird erst vor öffentlicher, gemeinsamer oder kommerzieller Nutzung verbindlich. Die Zuordnung steht in der [Roadmap](../process/DEVELOPMENT_ROADMAP.md#private-first-strategie). Ohne Aufschub gelten Datenintegrität, kontrollierte Wiederherstellung, wirksames Löschen (P-01), Schutz gespeicherter Daten und eine Anmeldung oder gleichwertig geschützte Umgebung.
 
 ## Security-Veto
 

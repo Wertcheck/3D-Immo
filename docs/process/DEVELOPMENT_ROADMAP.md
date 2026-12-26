@@ -2,6 +2,51 @@
 
 Ohne Termine: Teamgröße und Budget sind unbekannt (Q-02). Zielwerte sind Hypothesen; Phase 0 kalibriert sie **vor** den Messungen der Folgephasen. Der Mensch nimmt jede Phase ab (Gate G5).
 
+## Umsetzungsstand
+
+Stand 2026-12-26, Entwicklungsstand ohne Phasenabnahme (Gate G5 steht für alle Phasen aus). Belege: `work/items/`.
+
+| Phase | Umgesetzt | Offen |
+|---|---|---|
+| 0 | nichts gemessen | echte Pläne, Fotos und Videos, GPU, lizenzierte Modelle; damit alle Go/No-Go |
+| 1 | Building Model 1.0, Mandanten, Rollen, Projekte, Uploads, Löschung, Export, CI-Workflow | Anmeldeanbieter (Q-09), Lauf der CI auf GitHub, Referenzlast für p95, Browsertests in der CI |
+| 2 | Pipeline für Vektor-PDF und Rasterbilder, Vorschläge mit Übernahme durch den Nutzer, 2D-Korrektur | Abnahme auf ≥ 100 echten Plänen (bisher nur synthetische Messung), Einlinienpläne, weitere Türsymbole |
+| 3 | nichts | alles |
+| 4 | 2D-Editor, Aussenansicht, Rundgang, Exporte, Freigabelinks | Bildrate auf Referenzgerät (NFR-02), Test mit Personen, vollständiges WCAG-Audit |
+| 5 | Katalog, Materialien, Regeln, Licht, Varianten | fachliche Prüfung der Regelwerte, reale Produkte |
+| 6 | regelbasierter Vorschlagsgenerator ohne Sprachmodell | Modellanbieter (Q-08), Bewertung durch Fachleute |
+| 7 | nichts | alles (Mac, Geräte) |
+| 8 | nichts | Abrechnung, Betrieb, Penetrationstest, Backup-Probe, Datenschutzunterlagen |
+
+## Private-First-Strategie
+
+Entscheidung des Projektinhabers vom 2026-12-26:
+
+- Private Nutzung ist das aktuelle Ziel: zunächst ein Nutzer, lokal oder in einer kontrollierten privaten Umgebung, ohne öffentliche Registrierung.
+- Kein öffentlicher SaaS-Betrieb ist derzeit freigegeben.
+- Mehrbenutzer- und Mandantenfunktionen bleiben erhalten und architektonisch vorbereitet.
+- Zusätzliche Betriebsanforderungen (B) werden erst vor einer entsprechenden Nutzung verbindlich. Zurückgestellt heisst nicht erledigt.
+
+### A. Vor privater Nutzung mit eigenen Daten
+
+| Anforderung | Stand |
+|---|---|
+| Backup von Datenbank, Dateiablage und Schlüsseln als zusammengehöriger Stand | fehlt |
+| Wiederherstellung nach festem Ablauf, mit Protokoll und Probe | fehlt |
+| Gelöschtes bleibt nach einer Wiederherstellung gelöscht (P-01): Löschjournal ausserhalb der Backups, danach anwenden; Frist für alte Backups | fehlt |
+| Lokale Anmeldung, sofern die Umgebung nicht anderweitig geschützt ist | fehlt; die Entwicklungsanmeldung stellt jedem Prozess auf dem Rechner Tokens ohne Passwort aus |
+| Verschlüsselung gespeicherter Daten oder schriftliche Begründung; für Backups immer | fehlt; Vorschlag: verschlüsselter Datenträger und verschlüsselte Backups |
+| Secret-Verwaltung, sobald externe API-Schlüssel verwendet werden | derzeit keine externen Schlüssel; Signaturschlüssel liegt als Datei mit Rechten nur für den Besitzer |
+| Lokale Fehlerprotokollierung | Ausgabe der API vorhanden, keine Ablage oder Rotation |
+| Betriebsart ohne `infra/dev` (heute gibt es nur die Entwicklungsumgebung) | fehlt |
+| Dauerhafte Sperren je Gebäude ab 10 MB Konfliktständen und 1000 Revisionen beheben | offen |
+
+### B. Vor öffentlicher, gemeinsamer oder kommerzieller Nutzung (zurückgestellt)
+
+Öffentlicher Anmeldeanbieter (Q-09); Kontolöschung, sobald Konten anderer Personen verwaltet werden; Einladungen mit Zustimmung und Selbstaustritt; geprüfte Mehrmandantensicherheit; Kontingente je Organisation und Lasttest; Fristen für Audit und Journal; Überwachung und Alarmierung; Secret-Store; externe Security-Prüfung; TLS-Webserver (nginx-Vorlage ungetestet); Verarbeitungsverzeichnis, AVV und übrige Datenschutzunterlagen; Abrechnung.
+
+Schon ein einziger externer Nutzer oder ein Freigabelink über das Internet fällt unter B. Die Wanderkennung bleibt unabhängig davon ohne Go, bis sie an echten Plänen gemessen ist.
+
 ## Abhängigkeiten
 
 ```mermaid
@@ -149,7 +194,7 @@ Abnahme:
 - glTF- und PDF/SVG-Export validiert.
 - Originale und Fototexturen (verpflichtende künftige Abnahmetests, nicht ausgeführt; gelten ab der Phase, in der die Funktion entsteht; Texturregel vorläufig, Q-22): der Original-Video-Upload ist auch für Owner nicht abrufbar; Vorschauen ohne EXIF, Textebene und Anhänge und nie über der Höchstauflösung; Editor erhält keine Video-Keyframes; Editor erhält Vorschau, aber auf keinem Weg das Original (API, Objekt-URL, Export, Cache, Vorschaubild, Metadaten); Editor und Viewer können das Quellvideo auf keinem Weg abspielen (Stream, Ausschnitt, Einzelbildfolge, Vorschaubild); Viewer sieht nur ausdrücklich Freigegebenes; fremder Mandant erhält nichts; jeder Zugriff steht im Audit-Log; Editor und Viewer erhalten nur `cleared`-Darstellungen (auch Vertex- und Punktfarben, Splats, Renderings, Keyframes, LOD); kein Original über Speicherpfad, Worker-URL, Datenexport oder KI-Versand; Viewer-API liefert weder Building Model noch Quell-IDs, Zeitbereiche oder Belege; Rücknahme von `cleared` invalidiert Cache, Exporte und Freigaben; bei `unchecked`, `failed`, Bereinigungsfehler oder Zeitüberschreitung Ersatzmaterial; neue Quellversion setzt den Status zurück; Exporte und Freigaben ohne Originaltexturen; Rollenentzug wirkt auch gegen Caches.
 - Freigabelinks: Ablauf und Widerruf getestet; negative Tests belegen, dass über einen Link weder Original-Video-Upload, Quellvideo, Frames, Keyframes, Original-Fotos, Original-Grundrisse, Punktwolken, Quell-Metadaten noch nicht ausgewählte Inhalte oder fremde Mandanten erreichbar sind (FR-31). Falls FR-46 umgesetzt wird: zusätzlich Tests für Rolle, Ablauf, Widerruf und Sperre ohne Unkenntlichmachung. Unkenntlichmachung vorbehaltlich Q-23; ohne sie gibt es keine solchen Freigaben.
-- **Rollen bei Freigaben (künftige QA-Anforderung, vor der Produktfreigabe verpflichtend; noch nicht implementiert und nicht ausgeführt; geprüft wird die serverseitige Durchsetzung an der API, nicht nur die Oberfläche):**
+- **Rollen bei Freigaben (vor der Produktfreigabe verpflichtend; 1 bis 4 seit 2026-12-25 als API-Tests vorhanden, 5 offen; geprüft wird die serverseitige Durchsetzung an der API, nicht nur die Oberfläche):**
   1. Viewer versucht, einen Freigabelink zu erstellen: verweigert.
   2. Viewer versucht, einen bestehenden Freigabelink zu widerrufen: verweigert.
   3. Nach jedem unberechtigten Versuch sind die bestehenden Freigaben unverändert.

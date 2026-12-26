@@ -46,3 +46,9 @@ def page(rows: list[T], limit: int, key: str) -> Page[T]:
 
 
 NIL = UUID(int=0)
+
+#: Element-ID des Building Models
+ElementId = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")]
+#: Für ausgelieferte Dateien
+FILE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'; sandbox"}

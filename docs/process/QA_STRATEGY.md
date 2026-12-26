@@ -2,6 +2,8 @@
 
 ## Testebenen
 
+Zielbild. Stand 2026-12-26 fehlen: S3-Testdienst (kein S3-Adapter), visuelle Referenzvergleiche, Lasttests, Video, Browsertests in der CI und eine automatische Schwachstellensuche. Die CI lief noch nie auf GitHub.
+
 | Ebene | Gegenstand | Verantwortlich |
 |---|---|---|
 | Unit und Property | Geometrie, Operationen, Regeln | Autor |
@@ -24,4 +26,4 @@
 
 ## Heute ausführbar
 
-`python3 tests/guard/test_isolation_guard.py` testet den Guard und den registrierten Hook-Befehl. `python3 tools/check_foundation.py` führt ihn mit aus und prüft Agenten, Skills, Zuordnungen, Links, Isolation und den Guard. Produkttests gibt es noch nicht, weil es keinen Produktcode gibt.
+`python3 tests/guard/test_isolation_guard.py` testet den Guard und den registrierten Hook-Befehl. `python3 tools/check_foundation.py` führt ihn mit aus und prüft Agenten, Skills, Zuordnungen, Links, Isolation und den Guard. Produkttests: `python3 -m pytest packages services tests infra`, `mypy`, `ruff check .`; in `apps/web` `npm test`, `npm run typecheck`, `npm run e2e` (Einrichtung siehe Wurzel-`README.md`).

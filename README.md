@@ -2,7 +2,9 @@
 
 Plattform, die aus Grundrissen, Fotos, Videos und Raumscans editierbare, maßstäbliche 3D-Gebäudemodelle erzeugt und darauf Innenraumgestaltung ermöglicht.
 
-**Status:** Projektfundament. Es ist keine Produktfunktion implementiert.
+**Status:** Entwicklungsstand, nicht für den Produktivbetrieb freigegeben. Umgesetzt sind Building Model, Geometrie und Exporte, Einrichtungs-Engine, API, Web-App und eine Grundriss-Pipeline für Vorschläge. Nicht umgesetzt: 3D aus Fotos, Videos und Scans, native Apps, Anmeldung über einen echten Anbieter, Abrechnung. Stand je Phase: [Roadmap](docs/process/DEVELOPMENT_ROADMAP.md#umsetzungsstand).
+
+**Nutzung:** Private-First. Aktuelles Ziel ist die private Nutzung durch den Projektinhaber, kein öffentlicher SaaS-Betrieb. Auch der private Betrieb mit eigenen Daten hat noch offene Voraussetzungen: [Private-First-Strategie](docs/process/DEVELOPMENT_ROADMAP.md#private-first-strategie).
 
 | Bereich | Dokumente |
 |---|---|
@@ -24,10 +26,24 @@ work/                      Aufträge und Übergaben
 tools/                     Prüfskripte
 ```
 
-## Fundament prüfen
+## Lokal starten
 
-Voraussetzung: Python 3 (mindestens 3.10; getestet mit 3.13), keine weiteren Pakete. Optional zur Fehlersuche, falls vorhanden: `ruff check --no-cache --select E9,F tools tests .claude/hooks` (nur Syntax- und Logikfehler; eine verbindliche Regelauswahl folgt mit dem Tooling in Phase 1). Produktumgebung (Datenbank, Web, Worker) entsteht mit Phase 0/1.
+Voraussetzungen: Linux (x86_64 oder aarch64), Python ab 3.12, PostgreSQL 16, Node 22.
 
 ```
-python3 tools/check_foundation.py
+python3 -m venv .venv && . .venv/bin/activate
+pip install --require-hashes --only-binary :all: -r requirements.lock
+python infra/dev/dev.py                      # API, Datenbank, Entwicklungsanmeldung
+cd apps/web && npm ci && npm run dev         # http://localhost:5173
+```
+
+Die Entwicklungsanmeldung ist nur für den eigenen Rechner gedacht. Details: `infra/README.md`, `apps/web/README.md`.
+
+## Prüfen
+
+```
+python3 tools/check_foundation.py            # Dokumente, Agenten, Guard; ohne Pakete
+python -m pytest packages services tests     # Produkttests
+mypy                                         # Typen
+cd apps/web && npm test && npm run build
 ```

@@ -138,6 +138,7 @@ def test_bookkeeping_collections_are_bounded() -> None:
                         provenance=meta()["provenance"], user_id="u", deleted_at=AT)
     for changes, message in [
         ({"sources": sources}, "at most"), ({"conflicts": conflicts}, "at most"),
+        ({"retired_hashes": "AAAA"}, "Prüfsumme"),
         ({"retired_ids": tuple(f"r{i}" for i in range(lim.MAX_RETIRED_IDS + 1))}, "at most"),
         ({"deletions": tuple(replace(deletion, id=f"d{i}") for i in range(lim.MAX_DELETION_POINTS // lim.MAX_LEVEL_POINTS + 1))}, "Löschvermerken"),
     ]:

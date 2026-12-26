@@ -7,8 +7,9 @@ from uuid import UUID, uuid4
 import asyncpg  # type: ignore[import-untyped]
 from fastapi import APIRouter, Request, Response
 
-from .access import Action, Role, Scope, User, authorized
+from .access import Action, Role, Scope, User, audit, authorized, hold_member
 from .db import set_tenant, transaction
+from .deletion import clear_shares, delete, end_shares
 from .limits import quota
 from .problems import Problem, not_found
 from .schemas import NIL, Limit, NameIn, Page, Schema, page
@@ -36,12 +37,6 @@ class RoleIn(Schema):
     role: Role
 
 
-async def _audit(scope: Scope, action: str, target: UUID, role: str | None) -> None:
-    await scope.connection.execute(
-        "INSERT INTO immo.audit_log (tenant_id, actor_id, action, target_id, role) VALUES ($1,$2,$3,$4,$5)",
-        scope.tenant_id, scope.user_id, action, target, role)
-
-
 @router.get("/me")
 async def me(request: Request, user_id: User) -> Me:
     organizations: list[Organization] = []
@@ -66,7 +61,7 @@ async def create_organization(body: NameIn, request: Request, user_id: User) -> 
             tenant, body.name, user_id)
         await connection.execute(
             "INSERT INTO immo.memberships (tenant_id, user_id, role) VALUES ($1, $2, 'owner')", tenant, user_id)
-        await _audit(Scope(connection, tenant, user_id, "owner"), "organization.created", tenant, "owner")
+        await audit(Scope(connection, tenant, user_id, "owner"), "organization.created", tenant, "owner")
     return Organization(id=tenant, name=body.name, role="owner")
 
 
@@ -76,6 +71,12 @@ async def get_organization(organization_id: UUID, request: Request, user_id: Use
         name = await scope.connection.fetchval(
             "SELECT name FROM immo.organizations WHERE tenant_id = $1", scope.tenant_id)
         return Organization.model_validate({"id": scope.tenant_id, "name": name, "role": scope.role})
+
+
+@router.delete("/organizations/{organization_id}", status_code=204)
+async def delete_organization(organization_id: UUID, request: Request, user_id: User) -> Response:
+    """Entfernt alle Daten des Mandanten; Audit und Löschjournal bleiben."""
+    return await delete(request, user_id, "organization", organization_id)
 
 
 @router.get("/organizations/{organization_id}/members")
@@ -100,6 +101,7 @@ async def _keep_one_owner(scope: Scope, member_id: UUID) -> None:
 async def put_member(organization_id: UUID, member_id: UUID, body: RoleIn,
                      request: Request, user_id: User) -> Member:
     async with authorized(request, user_id, Action.MANAGE_MEMBERS, organization=organization_id) as scope:
+        await hold_member(scope, member_id)
         if body.role != "owner":
             await _keep_one_owner(scope, member_id)
         try:
@@ -109,18 +111,24 @@ async def put_member(organization_id: UUID, member_id: UUID, body: RoleIn,
                 scope.tenant_id, member_id, body.role)
         except asyncpg.ForeignKeyViolationError:
             raise not_found() from None
-        await _audit(scope, "member.set", member_id, body.role)
+        await audit(scope, "member.set", member_id, body.role)
+        if body.role == "viewer":  # Q-17, vorläufig
+            await end_shares(scope, "creator", member_id)
+    await clear_shares(request, organization_id)
     return Member(user_id=member_id, role=body.role)
 
 
 @router.delete("/organizations/{organization_id}/members/{member_id}", status_code=204)
 async def delete_member(organization_id: UUID, member_id: UUID, request: Request, user_id: User) -> Response:
     async with authorized(request, user_id, Action.MANAGE_MEMBERS, organization=organization_id) as scope:
+        await hold_member(scope, member_id)
         await _keep_one_owner(scope, member_id)
         deleted = await scope.connection.fetchval(
             "DELETE FROM immo.memberships WHERE tenant_id = $1 AND user_id = $2 RETURNING user_id",
             scope.tenant_id, member_id)
         if deleted is None:
             raise not_found()
-        await _audit(scope, "member.removed", member_id, None)
+        await audit(scope, "member.removed", member_id, None)
+        await end_shares(scope, "creator", member_id)
+    await clear_shares(request, organization_id)
     return Response(status_code=204)

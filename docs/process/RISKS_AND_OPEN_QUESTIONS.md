@@ -17,6 +17,8 @@
 | R-11 | Videos üblicher Nutzer (Schwenks, Stabilisierung, wenig Parallaxe) reichen nicht | hoch | hoch | Benchmark, Aufnahmehilfe, ehrliche Ablehnung | 0/3 |
 | R-12 | GPU-Kosten und Laufzeit je Video zu hoch | hoch | hoch | Keyframe-Grenzen, Kontingente, Messung in P0 | 0 |
 | R-13 | Codec-Patente oder GPL-Build beim Video-Decoding | mittel | mittel | LGPL-Build, juristische Prüfung | 0 |
+| P-01 | Nach einer Backup-Wiederherstellung ist Gelöschtes wieder da, auch widerrufene Freigaben und Rechte; Backup und Dateiablage können auseinanderlaufen | hoch | hoch | Backup-Konzept, Journal ausserhalb der Backups, Probe; **Anforderung schon für private Nutzung**, offen | vor privater Nutzung |
+| P-02 | Betriebsschutz fehlt | hoch | hoch | Anmeldung, Verschlüsselung und Backup vor privater Nutzung; öffentliche Maßnahmen zurückgestellt, nicht erledigt ([Private-First](DEVELOPMENT_ROADMAP.md#private-first-strategie)) | vor privater bzw. öffentlicher Nutzung |
 
 W = Wahrscheinlichkeit, A = Auswirkung (Einschätzung, nicht gemessen).
 
@@ -24,7 +26,7 @@ W = Wahrscheinlichkeit, A = Auswirkung (Einschätzung, nicht gemessen).
 
 | ID | Frage | Braucht | bis |
 |---|---|---|---|
-| Q-01 | Erste Zielgruppe und Markt (DE/EU)? | Mensch | P0 |
+| Q-01 | Entschieden am 2026-12-26: zunächst nur private Nutzung durch den Projektinhaber. Offen: Zielgruppe und Markt für eine spätere kommerzielle Nutzung | Mensch | vor öffentlicher Nutzung |
 | Q-02 | Team, Budget, Zeitrahmen? | Mensch | P0 |
 | Q-03 | Cloud- und GPU-Anbieter, Datenresidenz? | Mensch, Lead | P0 |
 | Q-04 | Dachschrägen, Bögen, Split-Level in Schema 1.0? | Lead, geometry | P1 |
@@ -32,10 +34,10 @@ W = Wahrscheinlichkeit, A = Auswirkung (Einschätzung, nicht gemessen).
 | Q-06 | Beschaffung, Speicherort und Versionierung von Testdaten mit Ground Truth und Rechten (Git und Cloud-Container ungeeignet) | Mensch | P0 |
 | Q-07 | Cross-Plattform-UI für Nicht-Capture-Teile der Apps? | Lead | P7 |
 | Q-08 | LLM- und Bildanbieter, Budget je Entwurf | Messung, Mensch | P6 |
-| Q-09 | Identity-Provider | Lead | P1 |
+| Q-09 | Öffentlicher Identity-Provider: zurückgestellt bis vor öffentlicher Nutzung. Offen: lokale Anmeldung für den privaten Betrieb | Lead, Nutzer | vor privater Nutzung |
 | Q-10 | Kennzeichnungs- und Werberecht (KI-Bilder, Exposés) | Juristische Prüfung | P6 |
 | Q-11 | Object-Storage für Selbstbetrieb und lokale Entwicklung (ohne MinIO) | platform | P1 |
-| Q-13 | Zustimmung zu den vorgeschlagenen ADRs 0001, 0005, 0008, 0009, 0011 (die Lizenzregel aus 0011 gilt vorläufig bereits) | Mensch | Ende P0 |
+| Q-13 | Zustimmung zu den vorgeschlagenen ADRs 0001, 0005, 0006, 0007, 0008, 0009, 0011, 0014, 0015, 0016; davon bereits danach umgesetzt: alle ausser 0008 (die Lizenzregel aus 0011 gilt vorläufig bereits) | Mensch | Ende P0 |
 | Q-14 | Decoder-Build und vorläufige Video-Grenzen (vor dem Benchmark); endgültige Grenzen und H.264/HEVC-Patente | Messung, juristische Prüfung | P0 / P3 |
 | Q-15 | Darstellung von Teilergebnissen und unverbundenen Segmenten im Schema 1.0 | Lead, geometry | P1 |
 | Q-16 | Entschieden: Originale und Vorschau, Viewer-Zugriff, Rollen je Organisation, Quellvideo-Wiedergabe nur Owner. Offen: übrige Vorschlagszeilen der Rechtematrix, wer für Viewer freigibt | Nutzer | P1 |

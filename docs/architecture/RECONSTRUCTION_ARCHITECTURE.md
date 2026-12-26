@@ -1,6 +1,6 @@
 # Rekonstruktionsarchitektur
 
-Status: Entwurf. Kein Verfahren ist ausgewählt ([ADR-0010](../adr/0010-reconstruction-pipelines.md)).
+Status: Entwurf. Umgesetzt ist nur eine Grundriss-Pipeline ohne gelernte Modelle (`services/workers/floorplan`, kein Go, nur synthetisch gemessen); Foto und Video fehlen. Kein Verfahren ist ausgewählt ([ADR-0010](../adr/0010-reconstruction-pipelines.md)).
 
 ## Grundmuster
 

@@ -1,19 +1,18 @@
 """Regressionen aus Architektur- und Security-Prüfung zu P1-002."""
 
-import json
 from typing import Any
 
 import pytest
 
 from immo_model import (
-    AddElement, DeleteElement, History, Meta, MoveNode, NodeRef, OperationRejected, Point, Proposal, ResolveConflict,
+    AddElement, Meta, MoveNode, NodeRef, OperationRejected, Point, Proposal, ResolveConflict,
     SetAttribute, Slab, Sourced, Stair, accept_proposal, all_conflicts, commit, list_conflicts, new_history, restore,
     undo,
 )
 from immo_model import tolerances as lim
 from immo_model.model import BoundarySegment, Outline, PosMm, SlabKind, WallSideRef
 from plan import from_source, jitter, plan, rotated, run, shifted, storey, turned
-from support import AT, USER, distance, meta, node, opening, stem, wall
+from support import AT, distance, meta, node, opening, stem, wall
 from test_identity import base, calibrate, delete, door, free, ids, many, raised, resolve, user, without
 
 

@@ -3,20 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
+from uuid import uuid4
 
 import asyncpg  # type: ignore[import-untyped]
 import pytest
-from apisupport import Env, add_level
+from apisupport import Env, add_level, announce, environment, hang, join, picture
 from fastapi.testclient import TestClient
-from immo_api import building as building_module
+from immo_api import modeling
 from immo_api.app import create_app
 from immo_api.db import create_pool
+from immo_api.main import _without_query
 
 
 @contextmanager
@@ -46,37 +50,164 @@ def test_rate_limit_per_user(env: Env) -> None:
         assert small.call("anderer", "GET", "/v1/me").status_code == 200
 
 
-def test_parallelism_time_budget_and_event_loop(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    release, running = threading.Event(), threading.Event()
-    original = building_module._apply
+def test_calculation_is_aborted_and_holds_nothing(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Endlose Berechnungen belegen weder Verbindungen noch Sperren und enden mit dem Zeitbudget."""
+    t = env.tenant()
+    owner, other = t.users["owner"], t.users["editor"]
+    original = modeling.apply
+    monkeypatch.setattr(modeling, "apply", hang)
+    with limited(env, request_timeout_s=3.0) as small:
+        assert small.client.portal is not None
+        processes = [p._process for p in small.app.state.limiter._idle]
+        results: list[Any] = []
+        threads = [threading.Thread(target=lambda u=user: results.append(
+            _ops(small, u, t.building, t.revision, add_level()))) for user in (owner, other)]
+        for thread in threads:
+            thread.start()
+        while small.app.state.limiter._idle:
+            time.sleep(0.02)
+        pool = small.app.state.pool
+        assert pool.get_size() == pool.get_idle_size()  # keine Verbindung belegt
+        assert _ops(small, owner, t.building, t.revision, add_level()).status_code == 429
+        assert small.ok(owner, "GET", f"/v1/buildings/{t.building}")["revision"] == t.revision
+        locks = env.db.fetch("SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid = l.relation "
+                             "WHERE c.relnamespace = 'immo'::regnamespace AND l.mode LIKE '%Share%'")
+        assert locks == []
+        for thread in threads:
+            thread.join(10)
+        assert [r.status_code for r in results] == [503, 503]
+        assert all(p.returncode is not None for p in processes)
+        monkeypatch.setattr(modeling, "apply", original)
+        assert _ops(small, owner, t.building, t.revision, add_level()).status_code == 201
 
-    def slow(*args: Any) -> Any:
-        running.set()
-        release.wait(20)
-        return original(*args)
 
+def test_parallel_requests_per_user(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    t = env.tenant()
+    monkeypatch.setattr(modeling, "apply", hang)
+    with limited(env, user_concurrency=1, request_timeout_s=1.5) as small:
+        thread = threading.Thread(target=_ops, args=(small, t.users["owner"], t.building, t.revision, add_level()))
+        thread.start()
+        while small.app.state.limiter._idle[1:]:
+            time.sleep(0.02)
+        assert small.call(t.users["owner"], "GET", "/v1/me").status_code == 429
+        assert small.call("unbeteiligt", "GET", "/v1/me").status_code == 200
+        thread.join(10)
+
+
+def test_crashed_process_is_replaced(env: Env) -> None:
+    t = env.tenant()
+    with limited(env, model_workers=1) as small:
+        assert small.client.portal is not None
+        small.client.portal.call(small.app.state.limiter._idle[0].stop)
+        assert _ops(small, t.users["owner"], t.building, t.revision, add_level()).status_code == 201
+
+
+async def nothing() -> tuple[Any, ...]:
+    return ()
+
+
+def test_model_process_gets_no_secrets(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("IMMO_GEHEIM", "x")
+    with limited(env) as small:
+        assert small.client.portal is not None
+        seen = small.client.portal.call(small.app.state.limiter.compute, uuid4(), environment, nothing)
+    assert "PYTHONPATH" in seen and not [name for name in seen if name.startswith("IMMO")]
+
+
+def test_byte_quota(env: Env) -> None:
     t = env.tenant()
     owner = t.users["owner"]
-    second = env.ok(owner, "POST", f"/v1/projects/{t.project}/buildings", json={"name": "b"})
-    monkeypatch.setattr(building_module, "_apply", slow)
-    with limited(env, user_concurrency=1, request_timeout_s=1.5) as small:
-        results: list[Any] = []
-        thread = threading.Thread(target=lambda: results.append(
-            _ops(small, owner, t.building, t.revision, add_level())))
-        thread.start()
+    used = env.db.fetch("SELECT bytes FROM immo.buildings WHERE id = $1", t.building)[0][0]
+    stored = env.db.fetch("SELECT sum(octet_length(document)) FROM immo.revisions WHERE building_id = $1",
+                          t.building)[0][0]
+    assert used == stored > 0
+    with limited(env, max_bytes_per_organization=used + 2000) as small:
+        assert announce(small, owner, t.project, b"x" * 1500).status_code == 201
+        responses = (_ops(small, owner, t.building, t.revision, add_level()),
+                     announce(small, owner, t.project, b"x" * 1500),
+                     small.call(owner, "POST", f"/v1/projects/{t.project}/buildings", json={"name": "x" * 200}))
+        for response in responses:
+            assert response.status_code == 403 and response.json()["detail"] == "Speicherkontingent erreicht"
+
+
+def test_cors_is_a_narrow_list(env: Env) -> None:
+    for origin in ("*", "http://example.org", "https://a.example/pfad", "null"):
+        with pytest.raises(ValueError):
+            replace(env.settings, cors_origins=(origin,))
+    preflight = {"Access-Control-Request-Method": "PATCH", "Access-Control-Request-Headers": "authorization"}
+    with limited(env, cors_origins=("https://app.example",)) as small:
+        good = small.client.options("/v1/me", headers=preflight | {"Origin": "https://app.example"})
+        assert good.headers["access-control-allow-origin"] == "https://app.example"
+        assert "access-control-allow-credentials" not in good.headers
+        denied = small.client.options("/v1/me", headers=preflight | {"Origin": "https://evil.example"})
+        assert denied.status_code == 400 and "access-control-allow-origin" not in denied.headers
+        # auch Fehlerantworten sind für die Web-App lesbar
+        assert small.client.get("/v1/me", headers={"Origin": "https://app.example"}
+                                ).headers["access-control-allow-origin"] == "https://app.example"
+    assert "access-control-allow-origin" not in env.client.get("/v1/me", headers={"Origin": "https://a.example"}).headers
+
+
+def test_access_log_hides_signatures() -> None:
+    record = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+                               ("127.0.0.1:1", "PUT", "/v1/uploads/a/b?signature=geheim", "1.1", 204), None)
+    assert _without_query(record) and "geheim" not in record.getMessage() and "/v1/uploads/a/b" in record.getMessage()
+
+
+def test_member_change_while_member_creates_project_does_not_deadlock(env: Env) -> None:
+    """Genau die Verschränkung der Security-Prüfung vom 2026-12-25, erzwungen."""
+    t = env.tenant()
+
+    async def run() -> int:
+        member = await asyncpg.connect(**env.db.params("immo_app"))
         try:
-            assert running.wait(5)
-            # Event-Loop ist frei; derselbe Nutzer bekommt keine zweite gleichzeitige Anfrage
-            assert small.call("unbeteiligt", "GET", "/v1/me").status_code == 200
-            assert small.call(owner, "GET", "/v1/me").status_code == 429
-            thread.join(10)
-            assert results[0].status_code == 503
-            # der Thread läuft noch: keine weitere Berechnung dieses Nutzers
-            assert _ops(small, owner, second["id"], second["revision"], add_level()).status_code == 429
+            async with member.transaction():
+                await member.execute("SELECT set_config('app.tenant_id', $1, true)", t.org)
+                await member.execute("SELECT 1 FROM immo.memberships WHERE user_id = $1 FOR SHARE", t.ids["editor"])
+                change = asyncio.create_task(asyncio.to_thread(
+                    env.call, t.users["owner"], "PUT", f"/v1/organizations/{t.org}/members/{t.ids['editor']}",
+                    json={"role": "viewer"}))
+                while not await asyncio.to_thread(
+                        env.db.fetch, "SELECT 1 FROM pg_stat_activity WHERE usename = 'immo_app' "
+                                      "AND wait_event_type = 'Lock'"):
+                    assert not change.done()
+                    await asyncio.sleep(0.02)
+                await member.execute("INSERT INTO immo.projects (tenant_id, name) VALUES ($1, 'x')", t.org)
+            return int((await change).status_code)
         finally:
-            release.set()
-            thread.join(10)
-    assert env.ok(owner, "GET", f"/v1/buildings/{t.building}")["revision"] == t.revision
+            await member.close()
+
+    assert asyncio.run(run()) == 200
+
+
+def test_mixed_load_has_no_server_errors(env: Env) -> None:
+    """Rollenwechsel, Projektanlage, Bearbeitung und Löschung gleichzeitig."""
+    t = env.tenant()
+    owner, editor = t.users["owner"], t.users["editor"]
+    second = join(env, t, f"zweiter-{t.org}", "owner")
+
+    def roles(i: int) -> Any:
+        return env.call(owner, "PUT", f"/v1/organizations/{t.org}/members/{t.ids['editor']}",
+                        json={"role": ("editor", "viewer")[i % 2]})
+
+    def create(i: int) -> Any:
+        return env.call(editor, "POST", f"/v1/organizations/{t.org}/projects", json={"name": f"p{i}"})
+
+    def churn(i: int) -> Any:
+        project = env.call(second, "POST", f"/v1/organizations/{t.org}/projects", json={"name": "weg"}).json()
+        with ThreadPoolExecutor(3) as inner:
+            path = f"/v1/projects/{project['id']}"
+            jobs = [inner.submit(env.call, second, "POST", f"{path}/buildings", json={"name": "b"}),
+                    inner.submit(announce, env, second, project["id"], picture()),
+                    inner.submit(env.call, second, "DELETE", path)]
+            return max((j.result() for j in jobs), key=lambda r: r.status_code)
+
+    with ThreadPoolExecutor(12) as pool:
+        codes = [r.status_code for r in pool.map(lambda job: job[0](job[1]), [
+            (f, i) for i in range(40) for f in (roles, create, churn)])]
+    assert max(codes) < 500, sorted(set(codes))
+    assert 201 in codes and 200 in codes
+    gone = env.call(owner, "DELETE", f"/v1/organizations/{t.org}")
+    assert gone.status_code == 204, gone.text
 
 
 def test_pool_exhaustion_is_503(env: Env) -> None:

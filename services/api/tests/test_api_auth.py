@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
 import json
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 from typing import Any
 
 import jwt
 import pytest
 from apisupport import Env, new_key, public_pem
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+from immo_api import auth
 from immo_api.auth import TokenVerifier
 from immo_api.problems import Problem
 
@@ -70,14 +76,176 @@ def test_key_types(env: Env) -> None:
                            (ed25519.Ed25519PrivateKey.generate(), "EdDSA")):
         verifier = TokenVerifier(replace(env.settings, public_keys=(env.settings.public_keys[0], public_pem(key))))
         token = env.token("k", key=key, algorithm=algorithm)
-        assert verifier.subject(f"Bearer {token}")[1] == "k"
+        assert asyncio.run(verifier.identify(f"Bearer {token}"))[1] == "k"
         with pytest.raises(Problem):
-            TokenVerifier(env.settings).subject(f"Bearer {token}")
+            asyncio.run(TokenVerifier(env.settings).identify(f"Bearer {token}"))
 
 
 def test_configuration_fails_closed(env: Env) -> None:
     weak = rsa.generate_private_key(public_exponent=65537, key_size=1024)
     for change in ({"public_keys": ()}, {"issuer": ""}, {"audience": ""}, {"public_keys": (b"geheim",)},
-                   {"public_keys": (public_pem(weak),)}):
+                   {"public_keys": (public_pem(weak),)}, {"jwks_url": "http://idp.test.invalid/jwks"},
+                   {"jwks_url": "https://a@b.invalid/jwks"}, {"jwks_url": "file:///etc/passwd"}):
         with pytest.raises(ValueError):
             TokenVerifier(replace(env.settings, **change))
+
+
+def _jwk(key: Any, kid: str, **changes: Any) -> dict[str, Any]:
+    kind = jwt.algorithms.RSAAlgorithm if isinstance(key, rsa.RSAPrivateKey) else jwt.algorithms.ECAlgorithm
+    entry: dict[str, Any] = json.loads(kind.to_jwk(key.public_key()))
+    return entry | {"kid": kid, "use": "sig"} | changes
+
+
+class Provider:
+    """Schlüsseladresse eines Identity-Providers; zählt Abrufe."""
+
+    def __init__(self) -> None:
+        self.body: bytes | None = None
+        self.keys: list[dict[str, Any]] = []
+        self.status, self.location, self.calls = 200, "", 0
+        self.url = ""
+
+
+@contextmanager
+def provider() -> Iterator[Provider]:
+    state = Provider()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            state.calls += 1
+            data = state.body if state.body is not None else json.dumps({"keys": state.keys}).encode()
+            self.send_response(state.status)
+            if state.location:
+                self.send_header("Location", state.location)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    state.url = f"http://127.0.0.1:{server.server_port}/jwks"
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield state
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _later(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+    now = time.monotonic
+    monkeypatch.setattr(auth.time, "monotonic", lambda: now() + seconds)
+
+
+def test_rotation_with_two_keys_at_once(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    old, new, never = new_key(), ec.generate_private_key(ec.SECP256R1()), new_key()
+
+    async def run() -> None:
+        verifier = TokenVerifier(replace(env.settings, public_keys=(), jwks_url=idp.url))
+
+        async def status(key: Any, algorithm: str = "RS256") -> int:
+            try:
+                assert (await verifier.identify(f"Bearer {env.token('k', key=key, algorithm=algorithm)}"))[1] == "k"
+            except Problem as problem:
+                return problem.status
+            return 200
+
+        idp.keys = [_jwk(old, "a")]
+        assert await asyncio.gather(*(status(old) for _ in range(5))) == [200] * 5 and idp.calls == 1
+        idp.keys = [_jwk(old, "a"), _jwk(new, "b")]
+        # innerhalb der Sperrfrist kein neuer Abruf, auch nicht durch viele fremde Tokens
+        assert await status(new, "ES256") == 401 and await status(never) == 401 and idp.calls == 1
+        _later(monkeypatch, 31)
+        assert await status(new, "ES256") == 200 and await status(old) == 200 and idp.calls == 2
+        idp.keys = [_jwk(new, "b")]
+        _later(monkeypatch, 62)
+        assert await status(never) == 401 and await status(old) == 401 and await status(new, "ES256") == 200
+        # der Provider fällt aus: die letzten Schlüssel gelten weiter, aber nicht unbegrenzt
+        idp.status = 500
+        _later(monkeypatch, 1800)
+        assert await status(never) == 401 and await status(new, "ES256") == 200
+        _later(monkeypatch, 1800)  # zählt zum vorigen dazu
+        assert await status(new, "ES256") == 503
+
+    with provider() as idp:
+        asyncio.run(run())
+
+
+def test_key_address_is_never_left(env: Env) -> None:
+    key = new_key()
+
+    async def run(verifier: TokenVerifier) -> int:
+        token = jwt.encode(jwt.decode(env.token("x"), options={"verify_signature": False}), key, algorithm="RS256",
+                           headers={"jku": other.url, "kid": "a"})
+        try:
+            await verifier.identify(f"Bearer {token}")
+        except Problem as problem:
+            return problem.status
+        return 200
+
+    with provider() as idp, provider() as other:
+        other.keys = [_jwk(key, "a")]
+        idp.status, idp.location = 302, other.url
+        assert asyncio.run(run(TokenVerifier(replace(env.settings, public_keys=(), jwks_url=idp.url)))) == 503
+        assert idp.calls == 1 and other.calls == 0
+        # mit festem Schlüssel daneben bleibt die Anmeldung möglich
+        assert asyncio.run(run(TokenVerifier(replace(env.settings, public_keys=(public_pem(key),), jwks_url=idp.url)))) == 200
+
+
+def test_unusable_keys_are_skipped() -> None:
+    good, weak = new_key(), rsa.generate_private_key(public_exponent=65537, key_size=1024)
+    private = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(good))
+    bad = [{"kty": "oct", "k": "Z2VoZWlt", "alg": "HS256"}, _jwk(weak, "w"), private | {"kid": "p"}, "x", {},
+           _jwk(good, "e", use="enc"), _jwk(good, "h", alg="HS256")]
+    keys = auth.parse_jwks(json.dumps({"keys": [*bad, _jwk(good, "g", alg="RS256")]}).encode())
+    assert [k.algorithms for k in keys] == [("RS256",)]
+    # erst filtern, dann begrenzen
+    many = [*bad * 3, *(_jwk(good, f"g{n}") for n in range(12))]
+    assert len(auth.parse_jwks(json.dumps({"keys": many}).encode())) == auth.JWKS_KEYS
+    for data in (json.dumps({"keys": bad}), '{"keys": []}'):
+        assert auth.parse_jwks(data.encode()) == ()
+    for data in ("[]", "{", "{}", '{"keys": 1}', '{"error": "x"}'):
+        with pytest.raises(ValueError):
+            auth.parse_jwks(data.encode())
+
+
+@pytest.mark.parametrize("status,body,expected", [
+    (200, b'{"keys": []}', 503), (200, b'{"keys": [{"kty": "oct", "k": "eA"}]}', 503),  # alle zurückgezogen
+    (500, b'{"keys": []}', 200), (200, b"<html>Wartung</html>", 200), (200, b"{}", 200)])  # gestört
+def test_empty_key_set_withdraws_but_failure_does_not(env: Env, monkeypatch: pytest.MonkeyPatch, status: int, body: bytes,
+                                                      expected: int) -> None:
+    async def run() -> int:
+        verifier = TokenVerifier(replace(env.settings, public_keys=(), jwks_url=idp.url))
+        await verifier.identify(f"Bearer {env.token('k')}")
+        idp.status, idp.body = status, body
+        _later(monkeypatch, 31)
+        await verifier._reload()
+        try:
+            await verifier.identify(f"Bearer {env.token('k')}")
+        except Problem as problem:
+            return problem.status
+        return 200
+
+    with provider() as idp:
+        idp.keys = [_jwk(env.key, "a")]
+        assert asyncio.run(run()) == expected and idp.calls == 2
+
+
+@pytest.mark.parametrize("seconds", [0.0, 899.0, 86401.0, float("nan")])
+def test_bridge_is_bounded(env: Env, seconds: float) -> None:
+    with pytest.raises(ValueError):
+        replace(env.settings, jwks_bridge_s=seconds)
+
+
+def test_app_loads_keys_at_start(env: Env) -> None:
+    from test_api_limits import limited
+
+    with provider() as idp:
+        idp.keys = [_jwk(env.key, "a")]
+        with limited(env, public_keys=(), jwks_url=idp.url) as live:
+            assert live.call("k", "GET", "/v1/me").status_code == 200
+            assert live.client.get("/v1/me", headers={"Authorization": f"Bearer {env.token('k', key=new_key())}"}
+                                   ).status_code == 401
+        assert idp.calls == 1

@@ -10,7 +10,8 @@ import asyncpg  # type: ignore[import-untyped]
 
 
 async def create_pool(url: str) -> asyncpg.Pool:
-    pool = await asyncpg.create_pool(url, min_size=1, max_size=10, command_timeout=10, timeout=10)
+    pool = await asyncpg.create_pool(url, min_size=1, max_size=10, command_timeout=10, timeout=10,
+                                     server_settings={"lock_timeout": "5s"})
     # Fail closed: mit einer privilegierten Rolle wäre RLS wirkungslos.
     unsafe = await pool.fetchval(
         "SELECT EXISTS (SELECT FROM pg_roles r WHERE (r.rolsuper OR r.rolbypassrls) "

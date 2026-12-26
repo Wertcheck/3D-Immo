@@ -1,6 +1,6 @@
 # Interior-Design-Architektur
 
-Eigene Kerndomäne, gleichrangig zum Building Model. Status: Entwurf.
+Eigene Kerndomäne, gleichrangig zum Building Model. Status: Zielbild; umgesetzter Teil in `packages/interior-engine/README.md`.
 
 ## Interior Scene Graph
 

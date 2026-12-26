@@ -210,17 +210,29 @@ def _face_distance(index: Index, base: Wall, side: str, ends: tuple[g.XY, g.XY],
     return g.le_root(c2, high - shift, length2) and g.le_root(-c2, shift - low, length2)
 
 
+def _same_wall(level: Level) -> list[tuple[Opening, Opening]]:
+    """Paare von Öffnungen derselben Wand, in der Reihenfolge der Etage."""
+    by_wall: dict[str, list[int]] = {}
+    for k, opening in enumerate(level.openings):
+        by_wall.setdefault(opening.host_wall, []).append(k)
+    pairs = sorted(pair for places in by_wall.values() for pair in combinations(places, 2))
+    return [(level.openings[i], level.openings[j]) for i, j in pairs]
+
+
 def confirmed(m: Measurement) -> bool:
     return m.status == "active" and m.value.verification != "unverified"
 
 
 def violations(building: Building, previous: Building | None = None) -> list[Violation]:
-    """Alle Befunde. Mit `previous` (bereits geprüft) entfällt die teure Raum- und
-    Umrissgeometrie für unveränderte Etagen (dieselbe Instanz)."""
+    """Alle Befunde. Mit `previous` (bereits geprüft) entfällt für unveränderte Etagen und Elemente (dieselbe
+    Instanz), was nur von ihnen selbst abhängt: Quellen, Wände, Öffnungen, Raum- und Umrissgeometrie."""
     checked = [] if previous is None else list(previous.levels)
     out: list[Violation] = []
     source_ids = {s.id for s in building.sources}
     level_ids = {level.id for level in building.levels}
+    # Quellen werden nie entfernt; sonst gälte ihre frühere Prüfung nicht mehr
+    sourced = set() if previous is None or not {s.id for s in previous.sources} <= source_ids else {
+        id(e) for level in checked for e in level.items()}
     deleted = {d.element_id for d in building.deletions}
     seen: set[str] = set()
 
@@ -232,6 +244,8 @@ def violations(building: Building, previous: Building | None = None) -> list[Vio
             if element.id in seen:
                 bad(4, element.id, "ID doppelt")
             seen.add(element.id)
+            if id(element) in sourced:
+                continue
             metas: list[Meta] = [element.existence, *(v for _, v in attributes(element))]
             for meta in metas:
                 source = meta.provenance.source_id
@@ -239,8 +253,9 @@ def violations(building: Building, previous: Building | None = None) -> list[Vio
                     bad(4, element.id, "Quelle nicht auflösbar")
 
         index = Index(level)
+        unchanged = any(level is old for old in checked)
         broken = False
-        for wall in level.walls:
+        for wall in () if unchanged else level.walls:
             if wall.start_node not in index.nodes or wall.end_node not in index.nodes:
                 bad(4, wall.id, "Knoten nicht auflösbar")
                 broken = True
@@ -250,7 +265,7 @@ def violations(building: Building, previous: Building | None = None) -> list[Vio
         if broken:
             continue
 
-        for opening in level.openings:
+        for opening in () if unchanged else level.openings:
             host = index.walls.get(opening.host_wall)
             if host is None:
                 bad(4, opening.id, "Wand nicht auflösbar")
@@ -263,13 +278,11 @@ def violations(building: Building, previous: Building | None = None) -> list[Vio
                 bad(2, opening.id, "Öffnung ragt über die Wandhöhe")
         if broken:
             continue
-        for one, two in combinations(level.openings, 2):
-            if (one.host_wall == two.host_wall
-                    and one.offset.value < two.offset.value + two.width.value
+        for one, two in () if unchanged else _same_wall(level):
+            if (one.offset.value < two.offset.value + two.width.value
                     and two.offset.value < one.offset.value + one.width.value):
                 bad(2, two.id, f"Öffnung überlappt {one.id}")
 
-        unchanged = any(level is old for old in checked)
         polygons: list[tuple[str, list[list[g.XY]]]] = []
         shared = wall_nodes(level)
         derived = 0
@@ -319,9 +332,9 @@ def violations(building: Building, previous: Building | None = None) -> list[Vio
                 for r in (m.first, m.second)
             ]
             alive = index.nodes.keys() | index.walls.keys() | index.openings.keys()
-            if m.status == "superseded":
-                alive = alive | deleted
-            if any(t is not None and t not in alive for t in targets):
+            # superseded: auch mit einem Wiedergekehrten entfernt (ohne eigenen Vermerk); die ID bleibt gesperrt
+            if any(t is not None and t not in alive
+                   and not (m.status == "superseded" and (t in deleted or building.is_retired(t))) for t in targets):
                 bad(4, m.id, "Bezug nicht auflösbar")
             # None (z. B. nicht mehr parallel) verletzt ein bestätigtes Mass ebenfalls
             elif (confirmed(m) and level.scale_status.value == "calibrated"

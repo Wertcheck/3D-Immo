@@ -1,20 +1,31 @@
 [project]
 name = "immo"
 version = "0.0.0"
-requires-python = ">=3.11"
+requires-python = ">=3.12"  # wegen numpy 2.5
+# Nach jeder Änderung die Lockdatei neu erzeugen (infra/README.md)
 dependencies = [
   "pydantic==2.13.5", "fastapi==0.168.4", "uvicorn==0.58.0",
   "asyncpg==0.32.0", "pyjwt==2.15.1", "cryptography==51.0.1",
+  "pillow==13.0.0", "pypdfium2==5.16.0", "numpy==2.5.5",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest==9.1.1", "mypy==2.3.1", "hypothesis==6.178.0", "httpx==0.29.0"]
+dev = ["pytest==9.1.1", "mypy==2.3.1", "hypothesis==6.178.0", "httpx==0.29.0", "ruff==0.17.8"]
 
 [tool.pytest.ini_options]
-pythonpath = ["packages/building-model/src", "services/api/src"]
+pythonpath = [
+  "packages/building-model/src", "packages/geometry/src", "packages/interior-engine/src", "services/api/src",
+  "services/workers/floorplan/src",
+]
 testpaths = ["packages", "services"]
 
 [tool.mypy]
 strict = true
-mypy_path = "packages/building-model/src:services/api/src"
-packages = ["immo_model"]
+mypy_path = "packages/building-model/src:packages/geometry/src:packages/interior-engine/src:services/api/src:services/workers/floorplan/src"
+packages = ["immo_model", "immo_geometry", "immo_interior", "immo_floorplan", "immo_api"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]  # öffentliche Schnittstelle der Pakete

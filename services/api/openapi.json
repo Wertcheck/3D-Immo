@@ -1,0 +1,5368 @@
+{
+ "components": {
+  "schemas": {
+   "AnalysisOut": {
+    "additionalProperties": false,
+    "properties": {
+     "appliedLevelIds": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Appliedlevelids",
+      "type": "array"
+     },
+     "assetId": {
+      "format": "uuid",
+      "title": "Assetid",
+      "type": "string"
+     },
+     "createdAt": {
+      "format": "date-time",
+      "title": "Createdat",
+      "type": "string"
+     },
+     "finishedAt": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finishedat"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "method": {
+      "title": "Method",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "result": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlanResult"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "status": {
+      "enum": [
+       "queued",
+       "running",
+       "done",
+       "failed"
+      ],
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "assetId",
+     "status",
+     "method",
+     "reason",
+     "result",
+     "appliedLevelIds",
+     "createdAt",
+     "finishedAt"
+    ],
+    "title": "AnalysisOut",
+    "type": "object"
+   },
+   "Applied": {
+    "additionalProperties": false,
+    "properties": {
+     "appliedLevelIds": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Appliedlevelids",
+      "type": "array"
+     },
+     "building": {
+      "$ref": "#/components/schemas/BuildingOut"
+     },
+     "conflictIds": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Conflictids",
+      "type": "array"
+     },
+     "levelId": {
+      "title": "Levelid",
+      "type": "string"
+     },
+     "rejected": {
+      "items": {
+       "$ref": "#/components/schemas/RejectedElement"
+      },
+      "maxItems": 2000,
+      "title": "Rejected",
+      "type": "array"
+     },
+     "uncheckedDeletions": {
+      "items": {
+       "$ref": "#/components/schemas/UncheckedDeletion"
+      },
+      "title": "Uncheckeddeletions",
+      "type": "array"
+     }
+    },
+    "required": [
+     "building",
+     "levelId",
+     "appliedLevelIds",
+     "conflictIds",
+     "rejected",
+     "uncheckedDeletions"
+    ],
+    "title": "Applied",
+    "type": "object"
+   },
+   "ApplyIn": {
+    "additionalProperties": false,
+    "properties": {
+     "baseRevision": {
+      "maxLength": 100,
+      "title": "Baserevision",
+      "type": "string"
+     },
+     "buildingId": {
+      "format": "uuid",
+      "title": "Buildingid",
+      "type": "string"
+     },
+     "include": {
+      "$ref": "#/components/schemas/Include",
+      "default": {
+       "openings": true,
+       "rooms": true
+      }
+     }
+    },
+    "required": [
+     "buildingId",
+     "baseRevision"
+    ],
+    "title": "ApplyIn",
+    "type": "object"
+   },
+   "Asset": {
+    "additionalProperties": false,
+    "properties": {
+     "contentType": {
+      "enum": [
+       "image/png",
+       "image/jpeg",
+       "application/pdf"
+      ],
+      "title": "Contenttype",
+      "type": "string"
+     },
+     "createdAt": {
+      "format": "date-time",
+      "title": "Createdat",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "info": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AssetInfo"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "kind": {
+      "enum": [
+       "floorplan",
+       "photo"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "projectId": {
+      "format": "uuid",
+      "title": "Projectid",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "sha256": {
+      "title": "Sha256",
+      "type": "string"
+     },
+     "size": {
+      "title": "Size",
+      "type": "integer"
+     },
+     "status": {
+      "enum": [
+       "pending",
+       "ready",
+       "rejected"
+      ],
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "projectId",
+     "kind",
+     "name",
+     "contentType",
+     "size",
+     "sha256",
+     "status",
+     "reason",
+     "info",
+     "createdAt"
+    ],
+    "title": "Asset",
+    "type": "object"
+   },
+   "AssetCreated": {
+    "additionalProperties": false,
+    "properties": {
+     "asset": {
+      "$ref": "#/components/schemas/Asset"
+     },
+     "expiresAt": {
+      "format": "date-time",
+      "title": "Expiresat",
+      "type": "string"
+     },
+     "uploadUrl": {
+      "title": "Uploadurl",
+      "type": "string"
+     }
+    },
+    "required": [
+     "asset",
+     "uploadUrl",
+     "expiresAt"
+    ],
+    "title": "AssetCreated",
+    "type": "object"
+   },
+   "AssetIn": {
+    "additionalProperties": false,
+    "properties": {
+     "contentType": {
+      "enum": [
+       "image/png",
+       "image/jpeg",
+       "application/pdf"
+      ],
+      "title": "Contenttype",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "floorplan",
+       "photo"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sha256",
+      "type": "string"
+     },
+     "size": {
+      "exclusiveMinimum": 0.0,
+      "title": "Size",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "kind",
+     "contentType",
+     "size",
+     "sha256",
+     "name"
+    ],
+    "title": "AssetIn",
+    "type": "object"
+   },
+   "AssetInfo": {
+    "additionalProperties": false,
+    "description": "Maße der aufrechten Darstellung. Original = Vorschau * width / previewWidth (ebenso die Höhe).",
+    "properties": {
+     "height": {
+      "title": "Height",
+      "type": "number"
+     },
+     "orientation": {
+      "title": "Orientation",
+      "type": "integer"
+     },
+     "pages": {
+      "title": "Pages",
+      "type": "integer"
+     },
+     "previewHeight": {
+      "title": "Previewheight",
+      "type": "integer"
+     },
+     "previewWidth": {
+      "title": "Previewwidth",
+      "type": "integer"
+     },
+     "unit": {
+      "enum": [
+       "px",
+       "pt"
+      ],
+      "title": "Unit",
+      "type": "string"
+     },
+     "width": {
+      "title": "Width",
+      "type": "number"
+     }
+    },
+    "required": [
+     "width",
+     "height",
+     "unit",
+     "orientation",
+     "pages",
+     "previewWidth",
+     "previewHeight"
+    ],
+    "title": "AssetInfo",
+    "type": "object"
+   },
+   "BuildingOut": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "model": {
+      "additionalProperties": true,
+      "title": "Model",
+      "type": "object"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "projectId": {
+      "format": "uuid",
+      "title": "Projectid",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "projectId",
+     "name",
+     "revision",
+     "model"
+    ],
+    "title": "BuildingOut",
+    "type": "object"
+   },
+   "BuildingSummary": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "projectId": {
+      "format": "uuid",
+      "title": "Projectid",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "projectId",
+     "name",
+     "revision"
+    ],
+    "title": "BuildingSummary",
+    "type": "object"
+   },
+   "ChangedBuilding": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "model": {
+      "additionalProperties": true,
+      "title": "Model",
+      "type": "object"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "projectId": {
+      "format": "uuid",
+      "title": "Projectid",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
+     "uncheckedDeletions": {
+      "items": {
+       "$ref": "#/components/schemas/UncheckedDeletion"
+      },
+      "title": "Uncheckeddeletions",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "projectId",
+     "name",
+     "revision",
+     "model",
+     "uncheckedDeletions"
+    ],
+    "title": "ChangedBuilding",
+    "type": "object"
+   },
+   "ConflictOut": {
+    "additionalProperties": false,
+    "properties": {
+     "conflict": {
+      "additionalProperties": true,
+      "title": "Conflict",
+      "type": "object"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "open",
+       "resolved"
+      ],
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "status",
+     "conflict"
+    ],
+    "title": "ConflictOut",
+    "type": "object"
+   },
+   "DesignOperationsIn": {
+    "additionalProperties": false,
+    "properties": {
+     "assistantProposal": {
+      "default": false,
+      "title": "Assistantproposal",
+      "type": "boolean"
+     },
+     "baseRevision": {
+      "maximum": 2147483647.0,
+      "minimum": 0.0,
+      "title": "Baserevision",
+      "type": "integer"
+     },
+     "operations": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "title": "Operations",
+      "type": "array"
+     }
+    },
+    "required": [
+     "baseRevision",
+     "operations"
+    ],
+    "title": "DesignOperationsIn",
+    "type": "object"
+   },
+   "Features": {
+    "additionalProperties": false,
+    "properties": {
+     "floorplanProposals": {
+      "title": "Floorplanproposals",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "floorplanProposals"
+    ],
+    "title": "Features",
+    "type": "object"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "title": "Detail",
+      "type": "array"
+     }
+    },
+    "title": "HTTPValidationError",
+    "type": "object"
+   },
+   "Hint": {
+    "additionalProperties": false,
+    "properties": {
+     "candidates": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Candidates",
+      "type": "array"
+     },
+     "createdAt": {
+      "format": "date-time",
+      "title": "Createdat",
+      "type": "string"
+     },
+     "deletedLevelId": {
+      "title": "Deletedlevelid",
+      "type": "string"
+     },
+     "deletionId": {
+      "title": "Deletionid",
+      "type": "string"
+     },
+     "elementType": {
+      "title": "Elementtype",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "levelId": {
+      "title": "Levelid",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "levelId",
+     "deletionId",
+     "elementType",
+     "deletedLevelId",
+     "candidates",
+     "createdAt"
+    ],
+    "title": "Hint",
+    "type": "object"
+   },
+   "Include": {
+    "additionalProperties": false,
+    "description": "Wände und Knoten werden immer übernommen.",
+    "properties": {
+     "openings": {
+      "default": true,
+      "title": "Openings",
+      "type": "boolean"
+     },
+     "rooms": {
+      "default": true,
+      "title": "Rooms",
+      "type": "boolean"
+     }
+    },
+    "title": "Include",
+    "type": "object"
+   },
+   "Me": {
+    "additionalProperties": false,
+    "properties": {
+     "organizations": {
+      "items": {
+       "$ref": "#/components/schemas/Organization"
+      },
+      "title": "Organizations",
+      "type": "array"
+     },
+     "userId": {
+      "format": "uuid",
+      "title": "Userid",
+      "type": "string"
+     }
+    },
+    "required": [
+     "userId",
+     "organizations"
+    ],
+    "title": "Me",
+    "type": "object"
+   },
+   "Member": {
+    "additionalProperties": false,
+    "properties": {
+     "role": {
+      "enum": [
+       "owner",
+       "editor",
+       "viewer"
+      ],
+      "title": "Role",
+      "type": "string"
+     },
+     "userId": {
+      "format": "uuid",
+      "title": "Userid",
+      "type": "string"
+     }
+    },
+    "required": [
+     "userId",
+     "role"
+    ],
+    "title": "Member",
+    "type": "object"
+   },
+   "NameIn": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "NameIn",
+    "type": "object"
+   },
+   "OperationsIn": {
+    "additionalProperties": false,
+    "properties": {
+     "baseRevision": {
+      "maxLength": 100,
+      "title": "Baserevision",
+      "type": "string"
+     },
+     "operations": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Operations",
+      "type": "array"
+     }
+    },
+    "required": [
+     "baseRevision",
+     "operations"
+    ],
+    "title": "OperationsIn",
+    "type": "object"
+   },
+   "Organization": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "role": {
+      "enum": [
+       "owner",
+       "editor",
+       "viewer"
+      ],
+      "title": "Role",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "role"
+    ],
+    "title": "Organization",
+    "type": "object"
+   },
+   "Page_AnalysisOut_": {
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/AnalysisOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "nextCursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nextcursor"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "Page[AnalysisOut]",
+    "type": "object"
+   },
+   "Page_Asset_": {
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Asset"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "nextCursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nextcursor"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "Page[Asset]",
+    "type": "object"
+   },
+   "Page_BuildingSummary_": {
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/BuildingSummary"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "nextCursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nextcursor"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "Page[BuildingSummary]",
+    "type": "object"
+   },
+   "Page_ConflictOut_": {
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ConflictOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "nextCursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nextcursor"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "Page[ConflictOut]",
+    "type": "object"
+   },
+   "Page_Hint_": {
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Hint"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "nextCursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nextcursor"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "Page[Hint]",
+    "type": "object"
+   },
+   "Page_Member_": {
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Member"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "nextCursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nextcursor"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "Page[Member]",
+    "type": "object"
+   },
+   "Page_Project_": {
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Project"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "nextCursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nextcursor"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "Page[Project]",
+    "type": "object"
+   },
+   "Page_RevisionSummary_": {
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/RevisionSummary"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "nextCursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nextcursor"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "Page[RevisionSummary]",
+    "type": "object"
+   },
+   "Page_Share_": {
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Share"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "nextCursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nextcursor"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "Page[Share]",
+    "type": "object"
+   },
+   "Page_VariantRevision_": {
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/VariantRevision"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "nextCursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nextcursor"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "Page[VariantRevision]",
+    "type": "object"
+   },
+   "Page_VariantSummary_": {
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/VariantSummary"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "nextCursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nextcursor"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "Page[VariantSummary]",
+    "type": "object"
+   },
+   "PlanOpening": {
+    "additionalProperties": false,
+    "properties": {
+     "a": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "title": "A",
+      "type": "array"
+     },
+     "b": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "title": "B",
+      "type": "array"
+     },
+     "confidence": {
+      "title": "Confidence",
+      "type": "number"
+     },
+     "kind": {
+      "enum": [
+       "door",
+       "window",
+       "passage"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "a",
+     "b",
+     "confidence"
+    ],
+    "title": "PlanOpening",
+    "type": "object"
+   },
+   "PlanResult": {
+    "additionalProperties": false,
+    "description": "Koordinaten der aufrechten Originaldarstellung wie `Asset.info`: Ursprung oben links, y nach unten.",
+    "properties": {
+     "height": {
+      "title": "Height",
+      "type": "number"
+     },
+     "openings": {
+      "items": {
+       "$ref": "#/components/schemas/PlanOpening"
+      },
+      "title": "Openings",
+      "type": "array"
+     },
+     "rooms": {
+      "items": {
+       "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "number"
+         }
+        ],
+        "type": "array"
+       },
+       "type": "array"
+      },
+      "title": "Rooms",
+      "type": "array"
+     },
+     "scaleHints": {
+      "items": {
+       "$ref": "#/components/schemas/PlanScaleHint"
+      },
+      "title": "Scalehints",
+      "type": "array"
+     },
+     "unit": {
+      "enum": [
+       "px",
+       "pt"
+      ],
+      "title": "Unit",
+      "type": "string"
+     },
+     "walls": {
+      "items": {
+       "$ref": "#/components/schemas/PlanWall"
+      },
+      "title": "Walls",
+      "type": "array"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+     },
+     "width": {
+      "title": "Width",
+      "type": "number"
+     }
+    },
+    "required": [
+     "unit",
+     "width",
+     "height",
+     "walls",
+     "openings",
+     "rooms",
+     "scaleHints",
+     "warnings"
+    ],
+    "title": "PlanResult",
+    "type": "object"
+   },
+   "PlanScaleHint": {
+    "additionalProperties": false,
+    "properties": {
+     "mmPerUnit": {
+      "title": "Mmperunit",
+      "type": "number"
+     },
+     "ratio": {
+      "title": "Ratio",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "ratio",
+     "mmPerUnit"
+    ],
+    "title": "PlanScaleHint",
+    "type": "object"
+   },
+   "PlanWall": {
+    "additionalProperties": false,
+    "properties": {
+     "a": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "title": "A",
+      "type": "array"
+     },
+     "b": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "title": "B",
+      "type": "array"
+     },
+     "confidence": {
+      "title": "Confidence",
+      "type": "number"
+     },
+     "thickness": {
+      "title": "Thickness",
+      "type": "number"
+     }
+    },
+    "required": [
+     "a",
+     "b",
+     "thickness",
+     "confidence"
+    ],
+    "title": "PlanWall",
+    "type": "object"
+   },
+   "Project": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "organizationId": {
+      "format": "uuid",
+      "title": "Organizationid",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "organizationId",
+     "name"
+    ],
+    "title": "Project",
+    "type": "object"
+   },
+   "RejectedElement": {
+    "additionalProperties": false,
+    "properties": {
+     "elementId": {
+      "title": "Elementid",
+      "type": "string"
+     },
+     "elementType": {
+      "title": "Elementtype",
+      "type": "string"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "elementId",
+     "elementType",
+     "reason"
+    ],
+    "title": "RejectedElement",
+    "type": "object"
+   },
+   "RestoreIn": {
+    "additionalProperties": false,
+    "properties": {
+     "baseRevision": {
+      "maxLength": 100,
+      "title": "Baserevision",
+      "type": "string"
+     },
+     "revisionId": {
+      "maxLength": 100,
+      "title": "Revisionid",
+      "type": "string"
+     }
+    },
+    "required": [
+     "baseRevision",
+     "revisionId"
+    ],
+    "title": "RestoreIn",
+    "type": "object"
+   },
+   "RevisionOut": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "model": {
+      "additionalProperties": true,
+      "title": "Model",
+      "type": "object"
+     },
+     "parentId": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parentid"
+     }
+    },
+    "required": [
+     "id",
+     "parentId",
+     "model"
+    ],
+    "title": "RevisionOut",
+    "type": "object"
+   },
+   "RevisionSummary": {
+    "additionalProperties": false,
+    "properties": {
+     "createdBy": {
+      "format": "uuid",
+      "title": "Createdby",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "parentId": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parentid"
+     },
+     "seq": {
+      "title": "Seq",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "seq",
+     "id",
+     "parentId",
+     "createdBy"
+    ],
+    "title": "RevisionSummary",
+    "type": "object"
+   },
+   "RoleIn": {
+    "additionalProperties": false,
+    "properties": {
+     "role": {
+      "enum": [
+       "owner",
+       "editor",
+       "viewer"
+      ],
+      "title": "Role",
+      "type": "string"
+     }
+    },
+    "required": [
+     "role"
+    ],
+    "title": "RoleIn",
+    "type": "object"
+   },
+   "Share": {
+    "additionalProperties": false,
+    "properties": {
+     "createdAt": {
+      "format": "date-time",
+      "title": "Createdat",
+      "type": "string"
+     },
+     "createdBy": {
+      "format": "uuid",
+      "title": "Createdby",
+      "type": "string"
+     },
+     "expiresAt": {
+      "format": "date-time",
+      "title": "Expiresat",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ShareItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "projectId": {
+      "format": "uuid",
+      "title": "Projectid",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "projectId",
+     "name",
+     "expiresAt",
+     "createdAt",
+     "createdBy",
+     "items"
+    ],
+    "title": "Share",
+    "type": "object"
+   },
+   "ShareCreated": {
+    "additionalProperties": false,
+    "properties": {
+     "share": {
+      "$ref": "#/components/schemas/Share"
+     },
+     "token": {
+      "title": "Token",
+      "type": "string"
+     }
+    },
+    "required": [
+     "share",
+     "token"
+    ],
+    "title": "ShareCreated",
+    "type": "object"
+   },
+   "ShareIn": {
+    "additionalProperties": false,
+    "properties": {
+     "expiresAt": {
+      "format": "date-time",
+      "title": "Expiresat",
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ShareItemIn"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "title": "Items",
+      "type": "array"
+     },
+     "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "expiresAt",
+     "items"
+    ],
+    "title": "ShareIn",
+    "type": "object"
+   },
+   "ShareItem": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "plan_svg",
+       "model_glb"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "title"
+    ],
+    "title": "ShareItem",
+    "type": "object"
+   },
+   "ShareItemIn": {
+    "additionalProperties": false,
+    "properties": {
+     "buildingId": {
+      "format": "uuid",
+      "title": "Buildingid",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "plan_svg",
+       "model_glb"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "levelId": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_.:-]+$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Levelid"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "maxLength": 70,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "variantId": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Variantid"
+     }
+    },
+    "required": [
+     "kind",
+     "buildingId"
+    ],
+    "title": "ShareItemIn",
+    "type": "object"
+   },
+   "SharedView": {
+    "additionalProperties": false,
+    "properties": {
+     "expiresAt": {
+      "format": "date-time",
+      "title": "Expiresat",
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ShareItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "expiresAt",
+     "items"
+    ],
+    "title": "SharedView",
+    "type": "object"
+   },
+   "SuggestIn": {
+    "additionalProperties": false,
+    "properties": {
+     "spaceId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_.:-]+$",
+      "title": "Spaceid",
+      "type": "string"
+     },
+     "wishes": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Wishes",
+      "type": "object"
+     }
+    },
+    "required": [
+     "spaceId"
+    ],
+    "title": "SuggestIn",
+    "type": "object"
+   },
+   "UncheckedDeletion": {
+    "additionalProperties": false,
+    "properties": {
+     "candidates": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Candidates",
+      "type": "array"
+     },
+     "deletionId": {
+      "title": "Deletionid",
+      "type": "string"
+     },
+     "elementType": {
+      "title": "Elementtype",
+      "type": "string"
+     },
+     "levelId": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Levelid"
+     }
+    },
+    "required": [
+     "deletionId",
+     "elementType",
+     "levelId",
+     "candidates"
+    ],
+    "title": "UncheckedDeletion",
+    "type": "object"
+   },
+   "UndoIn": {
+    "additionalProperties": false,
+    "properties": {
+     "baseRevision": {
+      "maxLength": 100,
+      "title": "Baserevision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "baseRevision"
+    ],
+    "title": "UndoIn",
+    "type": "object"
+   },
+   "ValidationError": {
+    "properties": {
+     "ctx": {
+      "title": "Context",
+      "type": "object"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "title": "Location",
+      "type": "array"
+     },
+     "msg": {
+      "title": "Message",
+      "type": "string"
+     },
+     "type": {
+      "title": "Error Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError",
+    "type": "object"
+   },
+   "VariantRestoreIn": {
+    "additionalProperties": false,
+    "properties": {
+     "baseRevision": {
+      "maximum": 2147483647.0,
+      "minimum": 0.0,
+      "title": "Baserevision",
+      "type": "integer"
+     },
+     "revision": {
+      "maximum": 2147483647.0,
+      "minimum": 0.0,
+      "title": "Revision",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "baseRevision",
+     "revision"
+    ],
+    "title": "VariantRestoreIn",
+    "type": "object"
+   },
+   "VariantRevision": {
+    "additionalProperties": false,
+    "properties": {
+     "author": {
+      "enum": [
+       "user",
+       "assistant"
+      ],
+      "title": "Author",
+      "type": "string"
+     },
+     "buildingRevisionId": {
+      "title": "Buildingrevisionid",
+      "type": "string"
+     },
+     "createdAt": {
+      "format": "date-time",
+      "title": "Createdat",
+      "type": "string"
+     },
+     "createdBy": {
+      "format": "uuid",
+      "title": "Createdby",
+      "type": "string"
+     },
+     "restoredFrom": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Restoredfrom"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "revision",
+     "buildingRevisionId",
+     "author",
+     "restoredFrom",
+     "createdBy",
+     "createdAt"
+    ],
+    "title": "VariantRevision",
+    "type": "object"
+   },
+   "VariantSummary": {
+    "additionalProperties": false,
+    "properties": {
+     "buildingId": {
+      "format": "uuid",
+      "title": "Buildingid",
+      "type": "string"
+     },
+     "buildingRevisionId": {
+      "title": "Buildingrevisionid",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "buildingId",
+     "revision",
+     "buildingRevisionId"
+    ],
+    "title": "VariantSummary",
+    "type": "object"
+   },
+   "VariantUndoIn": {
+    "additionalProperties": false,
+    "properties": {
+     "baseRevision": {
+      "maximum": 2147483647.0,
+      "minimum": 0.0,
+      "title": "Baserevision",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "baseRevision"
+    ],
+    "title": "VariantUndoIn",
+    "type": "object"
+   },
+   "VariantView": {
+    "additionalProperties": false,
+    "properties": {
+     "report": {
+      "additionalProperties": true,
+      "title": "Report",
+      "type": "object"
+     },
+     "resolved": {
+      "additionalProperties": true,
+      "title": "Resolved",
+      "type": "object"
+     },
+     "variant": {
+      "additionalProperties": true,
+      "title": "Variant",
+      "type": "object"
+     }
+    },
+    "required": [
+     "variant",
+     "resolved",
+     "report"
+    ],
+    "title": "VariantView",
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "HTTPBearer": {
+    "scheme": "bearer",
+    "type": "http"
+   }
+  }
+ },
+ "info": {
+  "title": "3D-Immo API",
+  "version": "1"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/healthz": {
+   "get": {
+    "operationId": "healthz_healthz_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response Healthz Healthz Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Healthz"
+   }
+  },
+  "/v1/analyses/{analysis_id}": {
+   "delete": {
+    "description": "Bricht eine wartende oder laufende Analyse ab oder verwirft ihr Ergebnis; übernommene Etagen bleiben.\n\nEine laufende Rechnung endet nach höchstens etwa 2 s. Kontingent und Rang in der Warteschlange bleiben verbraucht.",
+    "operationId": "delete_analysis_v1_analyses__analysis_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "analysis_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Analysis Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Analysis",
+    "tags": [
+     "analyses"
+    ]
+   },
+   "get": {
+    "operationId": "get_analysis_v1_analyses__analysis_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "analysis_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Analysis Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AnalysisOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Analysis",
+    "tags": [
+     "analyses"
+    ]
+   }
+  },
+  "/v1/analyses/{analysis_id}/apply": {
+   "post": {
+    "description": "Übernimmt die Erkennung als neue Etage ohne Massstab; veraltete baseRevision = 409.\n\nAutor, Quelle, Methode, Massstabsstatus und Zeit setzt der Server.",
+    "operationId": "apply_analysis_v1_analyses__analysis_id__apply_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "analysis_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Analysis Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ApplyIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Applied"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Apply Analysis",
+    "tags": [
+     "analyses"
+    ]
+   }
+  },
+  "/v1/assets/{asset_id}": {
+   "delete": {
+    "description": "Beendet vorsorglich alle Freigaben des Projekts; `X-Ended-Shares` nennt ihre Zahl.",
+    "operationId": "delete_asset_v1_assets__asset_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Asset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Asset",
+    "tags": [
+     "assets"
+    ]
+   },
+   "get": {
+    "operationId": "get_asset_v1_assets__asset_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Asset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Asset"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Asset",
+    "tags": [
+     "assets"
+    ]
+   }
+  },
+  "/v1/assets/{asset_id}/analyses": {
+   "get": {
+    "operationId": "list_analyses_v1_assets__asset_id__analyses_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Asset Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "default": "00000000-0000-0000-0000-000000000000",
+       "format": "uuid",
+       "title": "Cursor",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page_AnalysisOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Analyses",
+    "tags": [
+     "analyses"
+    ]
+   },
+   "post": {
+    "description": "Eine Analyse je Datei und Verfahrensversion. Nur eine gescheiterte wird neu gestartet, unter derselben ID.",
+    "operationId": "request_analysis_v1_assets__asset_id__analyses_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Asset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AnalysisOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Request Analysis",
+    "tags": [
+     "analyses"
+    ]
+   }
+  },
+  "/v1/assets/{asset_id}/complete": {
+   "post": {
+    "description": "Prüft den Upload. Erst danach ist die Datei abrufbar; eine Ablehnung ist endgültig (422).",
+    "operationId": "complete_asset_v1_assets__asset_id__complete_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Asset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Asset"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Complete Asset",
+    "tags": [
+     "assets"
+    ]
+   }
+  },
+  "/v1/assets/{asset_id}/original": {
+   "get": {
+    "operationId": "download_original_v1_assets__asset_id__original_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Asset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Download Original",
+    "tags": [
+     "assets"
+    ]
+   }
+  },
+  "/v1/assets/{asset_id}/preview": {
+   "get": {
+    "operationId": "preview_asset_v1_assets__asset_id__preview_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "asset_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Asset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Preview Asset",
+    "tags": [
+     "assets"
+    ]
+   }
+  },
+  "/v1/buildings/{building_id}": {
+   "delete": {
+    "operationId": "delete_building_v1_buildings__building_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Building",
+    "tags": [
+     "building"
+    ]
+   },
+   "get": {
+    "operationId": "get_building_v1_buildings__building_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BuildingOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Building",
+    "tags": [
+     "building"
+    ]
+   }
+  },
+  "/v1/buildings/{building_id}/conflicts": {
+   "get": {
+    "description": "Letzter Stand aller je festgehaltenen Konflikte, auch der aus dem Modell ausgelagerten.",
+    "operationId": "list_conflicts_v1_buildings__building_id__conflicts_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "open",
+          "resolved"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 128,
+       "pattern": "^[A-Za-z0-9_.:-]*$",
+       "title": "Cursor",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page_ConflictOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Conflicts",
+    "tags": [
+     "building"
+    ]
+   }
+  },
+  "/v1/buildings/{building_id}/hints": {
+   "get": {
+    "description": "Offene Hinweise zu den Etagen des aktuellen Stands.\n\nGelöschte Kandidaten werden nicht genannt; der Hinweis bleibt trotzdem, denn die Liste kann unvollständig sein.",
+    "operationId": "list_hints_v1_buildings__building_id__hints_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "default": "00000000-0000-0000-0000-000000000000",
+       "format": "uuid",
+       "title": "Cursor",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page_Hint_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Hints",
+    "tags": [
+     "building"
+    ]
+   }
+  },
+  "/v1/buildings/{building_id}/hints/{hint_id}": {
+   "delete": {
+    "description": "Als erledigt entfernen; am Gebäude ändert sich nichts. Gilt auch nach Undo; ein späteres Kalibrieren kann es\nerneut nennen.",
+    "operationId": "settle_hint_v1_buildings__building_id__hints__hint_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "hint_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Hint Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Settle Hint",
+    "tags": [
+     "building"
+    ]
+   }
+  },
+  "/v1/buildings/{building_id}/levels/{level_id}/plan.pdf": {
+   "get": {
+    "operationId": "export_plan_pdf_v1_buildings__building_id__levels__level_id__plan_pdf_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "level_id",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9_.:-]+$",
+       "title": "Level Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Export Plan Pdf",
+    "tags": [
+     "design"
+    ]
+   }
+  },
+  "/v1/buildings/{building_id}/levels/{level_id}/plan.svg": {
+   "get": {
+    "operationId": "export_plan_svg_v1_buildings__building_id__levels__level_id__plan_svg_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "level_id",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9_.:-]+$",
+       "title": "Level Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Export Plan Svg",
+    "tags": [
+     "design"
+    ]
+   }
+  },
+  "/v1/buildings/{building_id}/model.glb": {
+   "get": {
+    "operationId": "export_model_v1_buildings__building_id__model_glb_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "variant",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Variant"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Export Model",
+    "tags": [
+     "design"
+    ]
+   }
+  },
+  "/v1/buildings/{building_id}/operations": {
+   "post": {
+    "description": "Alle Operationen atomar als eine neue Revision; veraltete baseRevision = 409.\n\nFällt dabei eine Quelle weg, enden alle Freigaben des Gebäudes; `X-Ended-Shares` nennt ihre Zahl.\nQuellen löscht nur der Owner. Kalibrieren vergleicht erkannte Elemente mit früher Gelöschtem; Treffer werden\nKonflikte. `CalibrateScale` muss die einzige Operation der Anfrage sein, sonst 422.",
+    "operationId": "apply_operations_v1_buildings__building_id__operations_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OperationsIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChangedBuilding"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Apply Operations",
+    "tags": [
+     "building"
+    ]
+   }
+  },
+  "/v1/buildings/{building_id}/restore": {
+   "post": {
+    "operationId": "restore_v1_buildings__building_id__restore_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RestoreIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BuildingOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Restore",
+    "tags": [
+     "building"
+    ]
+   }
+  },
+  "/v1/buildings/{building_id}/revisions": {
+   "get": {
+    "operationId": "list_revisions_v1_buildings__building_id__revisions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "default": -1,
+       "maximum": 2147483647,
+       "minimum": -1,
+       "title": "Cursor",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page_RevisionSummary_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Revisions",
+    "tags": [
+     "building"
+    ]
+   }
+  },
+  "/v1/buildings/{building_id}/revisions/{revision_id}": {
+   "get": {
+    "operationId": "get_revision_v1_buildings__building_id__revisions__revision_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "revision_id",
+      "required": true,
+      "schema": {
+       "title": "Revision Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RevisionOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Revision",
+    "tags": [
+     "building"
+    ]
+   }
+  },
+  "/v1/buildings/{building_id}/undo": {
+   "post": {
+    "description": "Nimmt die letzte Revision zurück; erneutes Undo hebt das wieder auf (Vertrag von immo_model).",
+    "operationId": "undo_v1_buildings__building_id__undo_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UndoIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BuildingOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Undo",
+    "tags": [
+     "building"
+    ]
+   }
+  },
+  "/v1/buildings/{building_id}/variants": {
+   "get": {
+    "operationId": "list_variants_v1_buildings__building_id__variants_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "default": "00000000-0000-0000-0000-000000000000",
+       "format": "uuid",
+       "title": "Cursor",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page_VariantSummary_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Variants",
+    "tags": [
+     "design"
+    ]
+   },
+   "post": {
+    "description": "Leere Variante auf dem aktuellen Stand; Antwort `immo_interior.Variant`.",
+    "operationId": "create_variant_v1_buildings__building_id__variants_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "building_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Building Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Zufällig je Vorgang (z. B. UUID); eine Wiederholung legt nichts doppelt an. Gilt mindestens 24 h.",
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^[A-Za-z0-9_-]{16,128}$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Zufällig je Vorgang (z. B. UUID); eine Wiederholung legt nichts doppelt an. Gilt mindestens 24 h.",
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NameIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Create Variant V1 Buildings  Building Id  Variants Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Variant",
+    "tags": [
+     "design"
+    ]
+   }
+  },
+  "/v1/catalog": {
+   "get": {
+    "description": "`immo_interior.Catalog`; für alle gleich, ohne Mandantendaten.",
+    "operationId": "get_catalog_v1_catalog_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Catalog V1 Catalog Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Catalog",
+    "tags": [
+     "design"
+    ]
+   }
+  },
+  "/v1/features": {
+   "get": {
+    "operationId": "features_v1_features_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Features"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Features"
+   }
+  },
+  "/v1/me": {
+   "get": {
+    "operationId": "me_v1_me_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Me"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Me",
+    "tags": [
+     "identity"
+    ]
+   }
+  },
+  "/v1/organizations": {
+   "post": {
+    "operationId": "create_organization_v1_organizations_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NameIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Organization"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Organization",
+    "tags": [
+     "identity"
+    ]
+   }
+  },
+  "/v1/organizations/{organization_id}": {
+   "delete": {
+    "description": "Entfernt alle Daten des Mandanten; Audit und Löschjournal bleiben.",
+    "operationId": "delete_organization_v1_organizations__organization_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Organization Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Organization",
+    "tags": [
+     "identity"
+    ]
+   },
+   "get": {
+    "operationId": "get_organization_v1_organizations__organization_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Organization Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Organization"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Organization",
+    "tags": [
+     "identity"
+    ]
+   }
+  },
+  "/v1/organizations/{organization_id}/export": {
+   "get": {
+    "operationId": "export_organization_v1_organizations__organization_id__export_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Organization Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Export Organization",
+    "tags": [
+     "export"
+    ]
+   }
+  },
+  "/v1/organizations/{organization_id}/members": {
+   "get": {
+    "operationId": "list_members_v1_organizations__organization_id__members_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Organization Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "default": "00000000-0000-0000-0000-000000000000",
+       "format": "uuid",
+       "title": "Cursor",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page_Member_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Members",
+    "tags": [
+     "identity"
+    ]
+   }
+  },
+  "/v1/organizations/{organization_id}/members/{member_id}": {
+   "delete": {
+    "operationId": "delete_member_v1_organizations__organization_id__members__member_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Organization Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "member_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Member Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Member",
+    "tags": [
+     "identity"
+    ]
+   },
+   "put": {
+    "operationId": "put_member_v1_organizations__organization_id__members__member_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Organization Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "member_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Member Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RoleIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Member"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Put Member",
+    "tags": [
+     "identity"
+    ]
+   }
+  },
+  "/v1/organizations/{organization_id}/projects": {
+   "get": {
+    "operationId": "list_projects_v1_organizations__organization_id__projects_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Organization Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "default": "00000000-0000-0000-0000-000000000000",
+       "format": "uuid",
+       "title": "Cursor",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page_Project_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Projects",
+    "tags": [
+     "projects"
+    ]
+   },
+   "post": {
+    "operationId": "create_project_v1_organizations__organization_id__projects_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Organization Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Zufällig je Vorgang (z. B. UUID); eine Wiederholung legt nichts doppelt an. Gilt mindestens 24 h.",
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^[A-Za-z0-9_-]{16,128}$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Zufällig je Vorgang (z. B. UUID); eine Wiederholung legt nichts doppelt an. Gilt mindestens 24 h.",
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NameIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Project"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Project",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/v1/projects/{project_id}": {
+   "delete": {
+    "operationId": "delete_project_v1_projects__project_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Project",
+    "tags": [
+     "projects"
+    ]
+   },
+   "get": {
+    "operationId": "get_project_v1_projects__project_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Project"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Project",
+    "tags": [
+     "projects"
+    ]
+   },
+   "patch": {
+    "operationId": "rename_project_v1_projects__project_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NameIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Project"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Rename Project",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/v1/projects/{project_id}/assets": {
+   "get": {
+    "operationId": "list_assets_v1_projects__project_id__assets_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "default": "00000000-0000-0000-0000-000000000000",
+       "format": "uuid",
+       "title": "Cursor",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page_Asset_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Assets",
+    "tags": [
+     "assets"
+    ]
+   },
+   "post": {
+    "description": "Legt die Datei an und liefert die signierte Adresse für genau diesen Inhalt (PUT, höchstens 5 Minuten).",
+    "operationId": "create_asset_v1_projects__project_id__assets_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Zufällig je Vorgang (z. B. UUID); eine Wiederholung legt nichts doppelt an. Gilt mindestens 24 h.",
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^[A-Za-z0-9_-]{16,128}$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Zufällig je Vorgang (z. B. UUID); eine Wiederholung legt nichts doppelt an. Gilt mindestens 24 h.",
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AssetIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AssetCreated"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Asset",
+    "tags": [
+     "assets"
+    ]
+   }
+  },
+  "/v1/projects/{project_id}/buildings": {
+   "get": {
+    "operationId": "list_buildings_v1_projects__project_id__buildings_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "default": "00000000-0000-0000-0000-000000000000",
+       "format": "uuid",
+       "title": "Cursor",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page_BuildingSummary_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Buildings",
+    "tags": [
+     "building"
+    ]
+   },
+   "post": {
+    "operationId": "create_building_v1_projects__project_id__buildings_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Zufällig je Vorgang (z. B. UUID); eine Wiederholung legt nichts doppelt an. Gilt mindestens 24 h.",
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^[A-Za-z0-9_-]{16,128}$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Zufällig je Vorgang (z. B. UUID); eine Wiederholung legt nichts doppelt an. Gilt mindestens 24 h.",
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NameIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BuildingOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Building",
+    "tags": [
+     "building"
+    ]
+   }
+  },
+  "/v1/projects/{project_id}/shares": {
+   "get": {
+    "operationId": "list_shares_v1_projects__project_id__shares_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "default": "00000000-0000-0000-0000-000000000000",
+       "format": "uuid",
+       "title": "Cursor",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page_Share_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Shares",
+    "tags": [
+     "shares"
+    ]
+   },
+   "post": {
+    "description": "Erzeugt die ausgewählten Dateien aus dem jetzigen Stand; spätere Änderungen erscheinen nicht im Link.\n\nEine Wiederholung mit demselben Idempotency-Key ergibt 409 mit `shareId`: das Token gibt es nur einmal.",
+    "operationId": "create_share_v1_projects__project_id__shares_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Zufällig je Vorgang (z. B. UUID); eine Wiederholung legt nichts doppelt an. Gilt mindestens 24 h.",
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^[A-Za-z0-9_-]{16,128}$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Zufällig je Vorgang (z. B. UUID); eine Wiederholung legt nichts doppelt an. Gilt mindestens 24 h.",
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ShareIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ShareCreated"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Share",
+    "tags": [
+     "shares"
+    ]
+   }
+  },
+  "/v1/shared": {
+   "get": {
+    "description": "Für Empfänger ohne Konto; das Token kommt nur im Header, nie in der Adresse.",
+    "operationId": "open_shared_v1_shared_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Share-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Share-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SharedView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Open Shared",
+    "tags": [
+     "shares"
+    ]
+   }
+  },
+  "/v1/shared/objects/{object_id}": {
+   "get": {
+    "operationId": "open_shared_object_v1_shared_objects__object_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "object_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Object Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Share-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Share-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Open Shared Object",
+    "tags": [
+     "shares"
+    ]
+   }
+  },
+  "/v1/shares/{share_id}": {
+   "delete": {
+    "operationId": "revoke_share_v1_shares__share_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "share_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Share Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Revoke Share",
+    "tags": [
+     "shares"
+    ]
+   }
+  },
+  "/v1/uploads/{tenant_id}/{name}": {
+   "put": {
+    "description": "Ziel der signierten Adresse; statt eines Tokens gilt die Signatur.",
+    "operationId": "upload_v1_uploads__tenant_id___name__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "tenant_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Tenant Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "pattern": "^[0-9a-f]{64}$",
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "user",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "User",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "type",
+      "required": true,
+      "schema": {
+       "enum": [
+        "image/png",
+        "image/jpeg",
+        "application/pdf"
+       ],
+       "title": "Type",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "size",
+      "required": true,
+      "schema": {
+       "exclusiveMinimum": 0,
+       "title": "Size",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sha256",
+      "required": true,
+      "schema": {
+       "pattern": "^[0-9a-f]{64}$",
+       "title": "Sha256",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "expires",
+      "required": true,
+      "schema": {
+       "title": "Expires",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "signature",
+      "required": true,
+      "schema": {
+       "maxLength": 64,
+       "title": "Signature",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Upload",
+    "tags": [
+     "assets"
+    ]
+   }
+  },
+  "/v1/variants/{variant_id}": {
+   "delete": {
+    "description": "Beendet auch Freigaben, die diese Variante enthalten.",
+    "operationId": "delete_variant_v1_variants__variant_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "variant_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Variant Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Variant",
+    "tags": [
+     "design"
+    ]
+   },
+   "get": {
+    "operationId": "get_variant_v1_variants__variant_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "variant_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Variant Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VariantView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Variant",
+    "tags": [
+     "design"
+    ]
+   },
+   "patch": {
+    "description": "Der Name gehört nicht zum Verlauf: keine neue Revision, und undo oder restore ändern ihn nicht.",
+    "operationId": "rename_variant_v1_variants__variant_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "variant_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Variant Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NameIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VariantSummary"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Rename Variant",
+    "tags": [
+     "design"
+    ]
+   }
+  },
+  "/v1/variants/{variant_id}/check": {
+   "get": {
+    "description": "Nur `report` aus GET /variants/{id}.",
+    "operationId": "check_variant_v1_variants__variant_id__check_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "variant_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Variant Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Check Variant V1 Variants  Variant Id  Check Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Check Variant",
+    "tags": [
+     "design"
+    ]
+   }
+  },
+  "/v1/variants/{variant_id}/duplicate": {
+   "post": {
+    "operationId": "duplicate_variant_v1_variants__variant_id__duplicate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "variant_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Variant Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NameIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Duplicate Variant V1 Variants  Variant Id  Duplicate Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Duplicate Variant",
+    "tags": [
+     "design"
+    ]
+   }
+  },
+  "/v1/variants/{variant_id}/operations": {
+   "post": {
+    "description": "Alles oder nichts; geprüft gegen den aktuellen Stand des Gebäudes.",
+    "operationId": "apply_design_v1_variants__variant_id__operations_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "variant_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Variant Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DesignOperationsIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VariantView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Apply Design",
+    "tags": [
+     "design"
+    ]
+   }
+  },
+  "/v1/variants/{variant_id}/restore": {
+   "post": {
+    "operationId": "restore_variant_v1_variants__variant_id__restore_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "variant_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Variant Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/VariantRestoreIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VariantView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Restore Variant",
+    "tags": [
+     "design"
+    ]
+   }
+  },
+  "/v1/variants/{variant_id}/revisions": {
+   "get": {
+    "description": "Aufsteigend; die neuesten n beginnen bei `cursor = revision - n`.",
+    "operationId": "list_variant_revisions_v1_variants__variant_id__revisions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "variant_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Variant Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "default": -1,
+       "maximum": 2147483647,
+       "minimum": -1,
+       "title": "Cursor",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page_VariantRevision_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Variant Revisions",
+    "tags": [
+     "design"
+    ]
+   }
+  },
+  "/v1/variants/{variant_id}/suggest": {
+   "post": {
+    "description": "`immo_interior.DesignProposal`; ändert nichts. Der Wunschtext verlässt den Server nicht.",
+    "operationId": "suggest_design_v1_variants__variant_id__suggest_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "variant_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Variant Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SuggestIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Suggest Design V1 Variants  Variant Id  Suggest Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Suggest Design",
+    "tags": [
+     "design"
+    ]
+   }
+  },
+  "/v1/variants/{variant_id}/undo": {
+   "post": {
+    "description": "Wie bei Gebäuden: nimmt die letzte Revision zurück, erneutes undo hebt das auf. Weiter zurück: restore.",
+    "operationId": "undo_variant_v1_variants__variant_id__undo_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "variant_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Variant Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/VariantUndoIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VariantView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Undo Variant",
+    "tags": [
+     "design"
+    ]
+   }
+  }
+ }
+}

@@ -5,10 +5,22 @@ from __future__ import annotations
 from http import HTTPStatus
 from typing import Any
 
+import asyncpg  # type: ignore[import-untyped]
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
+
+
+#: Antworten an Linkempfänger, auch Fehler (T-09)
+SHARED = "/v1/shared"
+PRIVATE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow"}
+
+
+def privacy(path: str) -> dict[str, str]:
+    if path.startswith(SHARED):
+        return PRIVATE
+    return {"Cache-Control": "no-store"} if path.startswith("/v1/") else {}
 
 
 class Problem(Exception):
@@ -47,10 +59,24 @@ def install(app: FastAPI) -> None:
         errors = [{"loc": [str(p) for p in e["loc"]], "msg": e["msg"]} for e in error.errors()[:20]]
         return response(422, "Ungültige Anfrage", errors=errors)
 
+    @app.exception_handler(asyncpg.ForeignKeyViolationError)
+    async def _parent_gone(_: Request, __: asyncpg.ForeignKeyViolationError) -> JSONResponse:
+        # das Elternobjekt wurde gelöscht, während die Anfrage lief
+        return response(404, "Nicht gefunden")
+
+    @app.exception_handler(asyncpg.DeadlockDetectedError)
+    async def _deadlock(_: Request, __: asyncpg.DeadlockDetectedError) -> JSONResponse:
+        return response(503, "Gleichzeitige Änderung, bitte wiederholen", {"Retry-After": "1"})
+
+    @app.exception_handler(asyncpg.LockNotAvailableError)
+    async def _locked(_: Request, __: asyncpg.LockNotAvailableError) -> JSONResponse:
+        return response(503, "Wird gerade geändert oder gelöscht, bitte wiederholen", {"Retry-After": "5"})
+
     @app.exception_handler(TimeoutError)
     async def _timeout(_: Request, __: TimeoutError) -> JSONResponse:
         return response(503, "Überlastet", {"Retry-After": "1"})
 
     @app.exception_handler(Exception)
-    async def _internal(_: Request, __: Exception) -> JSONResponse:
-        return response(500)
+    async def _internal(request: Request, _: Exception) -> JSONResponse:
+        # läuft ausserhalb aller Middleware
+        return response(500, headers=privacy(request.url.path))
