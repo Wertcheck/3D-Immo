@@ -9,7 +9,7 @@ from fastapi import APIRouter, Request, Response
 
 from .access import Action, Role, Scope, User, audit, authorized, hold_member
 from .db import set_tenant, transaction
-from .deletion import clear_shares, delete, end_shares
+from .deletion import check_deletable, clear_shares, confirm_deletions, delete, end_shares, note
 from .limits import quota
 from .problems import Problem, not_found
 from .schemas import NIL, Limit, NameIn, Page, Schema, page
@@ -100,6 +100,7 @@ async def _keep_one_owner(scope: Scope, member_id: UUID) -> None:
 @router.put("/organizations/{organization_id}/members/{member_id}")
 async def put_member(organization_id: UUID, member_id: UUID, body: RoleIn,
                      request: Request, user_id: User) -> Member:
+    check_deletable(request)
     async with authorized(request, user_id, Action.MANAGE_MEMBERS, organization=organization_id) as scope:
         await hold_member(scope, member_id)
         if body.role != "owner":
@@ -112,14 +113,17 @@ async def put_member(organization_id: UUID, member_id: UUID, body: RoleIn,
         except asyncpg.ForeignKeyViolationError:
             raise not_found() from None
         await audit(scope, "member.set", member_id, body.role)
+        await note(scope, "member", member_id, event="set", part=body.role)
         if body.role == "viewer":  # Q-17, vorläufig
             await end_shares(scope, "creator", member_id)
+    await confirm_deletions(request)
     await clear_shares(request, organization_id)
     return Member(user_id=member_id, role=body.role)
 
 
 @router.delete("/organizations/{organization_id}/members/{member_id}", status_code=204)
 async def delete_member(organization_id: UUID, member_id: UUID, request: Request, user_id: User) -> Response:
+    check_deletable(request)
     async with authorized(request, user_id, Action.MANAGE_MEMBERS, organization=organization_id) as scope:
         await hold_member(scope, member_id)
         await _keep_one_owner(scope, member_id)
@@ -129,6 +133,8 @@ async def delete_member(organization_id: UUID, member_id: UUID, request: Request
         if deleted is None:
             raise not_found()
         await audit(scope, "member.removed", member_id, None)
+        await note(scope, "member", member_id)
         await end_shares(scope, "creator", member_id)
+    await confirm_deletions(request)
     await clear_shares(request, organization_id)
     return Response(status_code=204)

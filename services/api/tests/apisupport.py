@@ -47,6 +47,8 @@ def make_settings(url: str) -> tuple[Settings, rsa.RSAPrivateKey]:
     key = new_key()
     return Settings(database_url=url, issuer=ISSUER, audience=AUDIENCE, public_keys=(public_pem(key),),
                     storage_root=Path(tempfile.mkdtemp(prefix="immo-store-")), storage_key=secrets.token_bytes(32),
+                    journal_file=Path(tempfile.mkdtemp(prefix="immo-journal-")) / "deletions.jsonl",
+                    journal_key=secrets.token_bytes(32),
                     requests_per_minute=100_000, user_concurrency=16, max_organizations_per_user=1000,
                     # ohne eigenen Runner: Tests rufen `run_next` auf oder starten eine eigene App
                     floorplan_proposals=True, analysis_workers=0, analysis_poll_s=0.2), key

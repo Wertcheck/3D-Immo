@@ -42,7 +42,7 @@ test('N-1: wer nur zeichnet und nichts löscht, bekommt keine Hinweise zu Gelös
   await expect(page.getByRole('heading', { name: /1. Obergeschoss in .* angelegt/ })).toBeVisible()
   await expect(page.getByText(/früher Gelöschtes|früher gelöscht|Widersprüche/i)).toHaveCount(0)
   await page.getByRole('button', { name: 'Maßstab festlegen' }).click()
-  await expect(page.getByText('Ohne Maßstab')).toBeVisible()
+  await expect(page.locator('.scale-note')).toHaveText('Ohne Maßstab')
   const upper = async () => (await levels(call, b.id)).find((l) => l.index.value === 1)
   await calibrate(page, await upper(), '8,00')
   await expect.poll(async () => (await upper()).scaleStatus.value).toBe('calibrated')

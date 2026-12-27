@@ -53,6 +53,7 @@ Der KI-Worker stellt Raum-, Katalog- und Regelabfragen über dieselbe API. Sein 
 | `catalog` | Möbel, Materialien, Lizenzen |
 | `export` | Datenexport der Organisation; glTF und PDF/SVG erzeugt heute `interior` (`designs`), später IFC/USDZ |
 | `billing` | Kontingente, ab Phase 8 |
+| `backup` | Kommandozeilenwerkzeug für Backup und Wiederherstellung ([BACKUP_RESTORE.md](BACKUP_RESTORE.md)); das Löschjournal gehört zum API-Kern |
 
 Module greifen nur über öffentliche Schnittstellen aufeinander zu. Die erlaubten Richtungen stehen in `services/api/tests/test_api_boundaries.py`.
 

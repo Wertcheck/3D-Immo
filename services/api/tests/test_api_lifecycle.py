@@ -189,10 +189,11 @@ def test_project_deletion_removes_rows_and_objects(env: Env) -> None:
     env.ok(t.users["owner"], "DELETE", f"/v1/projects/{t.project}")
     assert objects(env, t.org) == []
     _sweep(env)
-    assert _rows(env, t.org) == {"organizations": 1, "memberships": 3, "deletion_journal": 1,
+    assert _rows(env, t.org) == {"organizations": 1, "memberships": 3, "deletion_journal": 3,
                                  "audit_log": _rows(env, t.org)["audit_log"]}
     assert (_rows(env, other.org), len(objects(env, other.org))) == before
-    journal = env.db.fetch("SELECT kind, object_id::text FROM immo.deletion_journal WHERE tenant_id = $1", t.org)
+    journal = env.db.fetch("SELECT kind, object_id::text FROM immo.deletion_journal "
+                           "WHERE tenant_id = $1 AND kind <> 'member'", t.org)
     assert [tuple(r) for r in journal] == [("project", t.project)]
     assert env.call(t.users["owner"], "DELETE", f"/v1/projects/{t.project}").status_code == 404
 
@@ -372,7 +373,7 @@ def test_migration_0002_on_filled_database(env: Env, tmp_path: Any) -> None:
                 await super_.execute("INSERT INTO immo.revisions VALUES ($1,$2,$3,$4,$5,$6,$7)", tenant, building,
                                      seq, r.id, r.parent_id, r.model_dump_json(by_alias=True), user)
             assert await migrate(owner) == ["0002_platform.sql", "0003_design_shares.sql", "0004_analyses.sql",
-                                            "0005_history.sql", "0006_hints.sql"]
+                                            "0005_history.sql", "0006_hints.sql", "0007_backup.sql"]
             size = sum(len(r.model_dump_json(by_alias=True).encode()) for r in history.revisions)
             conflicts = await super_.fetch("SELECT DISTINCT ON (id) id, status, document FROM immo.conflict_states "
                                            "ORDER BY id, seq DESC")

@@ -31,11 +31,11 @@ Entscheidung des Projektinhabers vom 2026-12-26:
 
 | Anforderung | Stand |
 |---|---|
-| Backup von Datenbank, Dateiablage und Schlüsseln als zusammengehöriger Stand | fehlt |
-| Wiederherstellung nach festem Ablauf, mit Protokoll und Probe | fehlt |
-| Gelöschtes bleibt nach einer Wiederherstellung gelöscht (P-01): Löschjournal ausserhalb der Backups, danach anwenden; Frist für alte Backups | fehlt |
+| Backup von Datenbank und Dateiablage als zusammengehöriger Stand | umgesetzt (P4-006); Schlüssel und Journal getrennt sichern, Kopie an zweitem Ort macht der Betreiber |
+| Wiederherstellung nach festem Ablauf, mit Protokoll und Probe | umgesetzt, Probe als Test (P4-006) |
+| Gelöschtes bleibt nach einer Wiederherstellung gelöscht (P-01): Löschjournal ausserhalb der Backups, danach anwenden; Frist für alte Backups | umgesetzt ([BACKUP_RESTORE.md](../architecture/BACKUP_RESTORE.md)); Aufbewahrung nach Anzahl (`--keep`), die Zahl legt der Betreiber fest |
 | Lokale Anmeldung, sofern die Umgebung nicht anderweitig geschützt ist | fehlt; die Entwicklungsanmeldung stellt jedem Prozess auf dem Rechner Tokens ohne Passwort aus |
-| Verschlüsselung gespeicherter Daten oder schriftliche Begründung; für Backups immer | fehlt; Vorschlag: verschlüsselter Datenträger und verschlüsselte Backups |
+| Verschlüsselung gespeicherter Daten oder schriftliche Begründung; für Backups immer | Backups verschlüsselt; Datenbank und Ablage nicht, Vorschlag: verschlüsselter Datenträger |
 | Secret-Verwaltung, sobald externe API-Schlüssel verwendet werden | derzeit keine externen Schlüssel; Signaturschlüssel liegt als Datei mit Rechten nur für den Besitzer |
 | Lokale Fehlerprotokollierung | Ausgabe der API vorhanden, keine Ablage oder Rotation |
 | Betriebsart ohne `infra/dev` (heute gibt es nur die Entwicklungsumgebung) | fehlt |

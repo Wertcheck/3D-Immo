@@ -101,6 +101,7 @@ Weichen Werte über die Toleranz ab, entsteht ein `Conflict`-Eintrag statt still
 - `SplitWall` (nur Nutzeraktion) teilt eine Wand ohne Löschvermerk; Herkunft und Bestätigung gehen auf beide Teile über (ADR-0014).
 - `ResolveConflict` (nur Nutzeraktion): wählt einen Wert oder die Existenz; der gewählte Wert behält seine Herkunft und wird mindestens `user_confirmed` (`measured` bleibt).
 - Undo und Wiederherstellen erzeugen eine neue Revision, die Werte samt Herkunft und Verifikation zurücksetzt. Ein Löschvermerk entfällt dabei nur, wenn die Zielrevision das gelöschte Element selbst enthält; sonst bleibt er bestehen.
+- Eine Wiederherstellung aus einem Backup wendet spätere Löschungen von Elementen, Etagen und Quellen als neue Revision erneut an ([BACKUP_RESTORE.md](BACKUP_RESTORE.md)).
 - Den Autor einer Operation leitet die API beim Erzeugen aus der authentifizierten Identität ab; Angaben von Client oder Worker werden ignoriert. Bei der Übernahme eines Proposals bleibt er erhalten.
 - Ein Proposal mit anderem Maßstab als die Ziel-Etage (z. B. unkalibriertes Videosegment) wird erst nach Ausrichtung und Kalibrierung des Kandidaten übernommen.
 - Schemaversion steht in jedem Dokument; Migrationen sind vorwärts gerichtet und getestet, sobald es eine zweite Version gibt (ADR-0015).

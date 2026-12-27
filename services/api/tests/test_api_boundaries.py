@@ -15,7 +15,7 @@ PACKAGES = {
     "packages/interior-engine/src/immo_interior": {"immo_model"},
     "services/workers/floorplan/src/immo_floorplan": {"immo_model"},
 }
-KERNEL = {"access", "auth", "config", "db", "deletion", "idempotency", "limits", "migrate", "problems", "sandbox",
+KERNEL = {"access", "auth", "config", "db", "deletion", "idempotency", "journal", "limits", "migrate", "problems", "sandbox",
           "schemas", "storage", "worker"}
 #: Modul der Architektur -> Dateien, andere Module, eigene Pakete. `catalog` steckt noch in `designs`, `billing` fehlt.
 MODULES: dict[str, tuple[set[str], set[str], set[str]]] = {
@@ -26,6 +26,7 @@ MODULES: dict[str, tuple[set[str], set[str], set[str]]] = {
     "reconstruction": ({"analyses", "jobs", "planbox", "proposing"}, {"building"}, {"immo_floorplan", "immo_model"}),
     "interior": ({"designs", "designing"}, {"building"}, {"immo_geometry", "immo_interior", "immo_model"}),
     "export": ({"export"}, set(), set()),
+    "backup": ({"archive", "backup", "backups", "restoring"}, {"building", "interior"}, set()),
 }
 ASSEMBLY = {"app", "main", "__init__"}
 

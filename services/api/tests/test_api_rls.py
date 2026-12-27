@@ -170,7 +170,7 @@ def test_catalog_hardening(env: Env) -> None:
         "SELECT p.proname, pg_get_userbyid(p.proowner) AS owner, p.prosecdef, p.proconfig, "
         "has_function_privilege('public', p.oid, 'EXECUTE') AS public "
         "FROM pg_proc p WHERE pronamespace = 'immo'::regnamespace")
-    assert len(functions) == 19
+    assert len(functions) == 22
     for f in functions:
         assert f["owner"] == "immo_definer" and f["prosecdef"] and not f["public"], f["proname"]
         assert f["proconfig"] == ["search_path=pg_catalog, pg_temp"]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from base64 import b64encode
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any, Literal
 
@@ -43,6 +43,54 @@ def _view(variant: interior.Variant, head: Revision) -> dict[str, Any]:
     building = head.snapshot
     return {"variant": interior.dump(variant), "resolved": interior.dump(interior.resolve(variant, building)),
             "report": interior.dump(interior.check(variant, building))}
+
+
+def parts(variant: dict[str, Any]) -> dict[tuple[str, str], str]:
+    """Teile einer Variante für das Löschjournal: Möbel und Leuchten (`item`), gesetzte Oberflächen (`surface`); jeweils
+    mit Artikel oder Material."""
+    out: dict[tuple[str, str], str] = {}
+    for space, room in (variant.get("rooms") or {}).items():
+        for item in (*room.get("furniture", ()), *room.get("lights", ())):
+            out["item", item["id"]] = item["itemId"]
+        for surface in room.get("surfaces", ()):
+            out["surface", _surface(space, surface["target"])] = surface["materialId"]
+    return out
+
+
+def _surface(space: str, target: dict[str, Any]) -> str:
+    return ":".join((space, target["surface"], *(str(target[k]) for k in ("wallId", "side", "slabId") if target.get(k))))
+
+
+def removed(operations: Sequence[dict[str, Any]]) -> set[tuple[str, str]]:
+    """Was die Operationen ausdrücklich entfernen, auch wenn unter derselben ID danach etwas Neues entsteht."""
+    out: set[tuple[str, str]] = set()
+    for raw in operations:
+        if raw["type"] not in ("RemoveFurniture", "RemoveLight", "ClearSurface"):
+            continue
+        o = interior.dump(_operation.validate_json(json.dumps(
+            {k: v for k, v in raw.items() if k not in SERVER_FIELDS} | {"author": "user"})))  # beide Schreibweisen
+        if o["type"] != "ClearSurface":
+            out.add(("item", o["id"]))
+        else:
+            out.add(("surface", _surface(o["spaceId"], o["target"])))
+    return out
+
+
+def parsed(document: str) -> dict[str, Any]:
+    """Gespeicherte Variante, gegen das Schema geprüft."""
+    return interior.dump(interior.Variant.model_validate_json(document))
+
+
+def without(document: str, gone: set[tuple[str, str]]) -> dict[str, Any]:
+    """Nächste Revision ohne die genannten Teile (Wiederherstellung mit Löschjournal)."""
+    variant = interior.dump(interior.Variant.model_validate_json(document))
+    for space, room in list(variant["rooms"].items()):
+        for name in ("furniture", "lights", "surfaces"):
+            room[name] = [x for x in room[name] if not gone & set(parts({"rooms": {space: {name: [x]}}}))]
+        if not any(room[name] for name in ("furniture", "lights", "surfaces")):
+            del variant["rooms"][space]
+    variant["revision"] += 1
+    return interior.dump(interior.Variant.model_validate_json(json.dumps(variant)))
 
 
 def create(variant_id: str, name: str, head_document: str) -> dict[str, Any]:

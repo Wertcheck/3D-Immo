@@ -8,6 +8,7 @@ Lokale Entwicklung und CI. Kein Deployment, keine Container.
 
 - `dev/dev.py`: **nur Entwicklung.** Startet PostgreSQL 16 (nur Unix-Socket), Migrationen, Schlüssel, Token-Aussteller und API auf `127.0.0.1`. Strg-C beendet alles, die Daten bleiben erhalten.
 - `dev/token_issuer.py`: **nur Entwicklung.** Stellt ohne Anmeldung Tokens für beliebige Personen aus; fest an `127.0.0.1` gebunden, kein Teil des API-Pakets.
+- Backup und Wiederherstellung: `python infra/dev/dev.py backup ...` für die Entwicklungsdaten, sonst `python -m immo_api.backup` (siehe unten).
 - `env.example`: Variablen der API ohne Werte.
 - `ci/secret_scan.py`: Mustersuche nach Geheimnissen in allen versionierten Dateien.
 - `ci/licenses.py`: vergleicht `requirements.lock` und `apps/web/package-lock.json` mit dem Lizenzregister, anhand der Angaben in den Paketen.
@@ -24,6 +25,33 @@ curl -X POST http://127.0.0.1:8090/nur-entwicklung/token -d '{"subject": "anna"}
 
 Die Web-App darf von `http://localhost:5173` zugreifen (`--web-origin`). Daten: `~/.local/share/immo-dev`, als root `/var/tmp/immo-dev`; anders mit `IMMO_DEV_HOME`. PostgreSQL-Binärpfad: `IMMO_PG_BIN`. Grundriss-Vorschläge sind hier an (`IMMO_FLOORPLAN_PROPOSALS=1`), sonst aus. Uploads und Analysen brauchen Linux (Sandbox).
 
+## Backup und Wiederherstellung
+
+Verfahren und Grenzen: [BACKUP_RESTORE.md](../docs/architecture/BACKUP_RESTORE.md). `dev.py` legt Schlüssel, Journal und Backup-Verzeichnis selbst an. `--reset` löscht Datenbank und Dateien, aber weder Backups noch Journal oder Schlüssel.
+
+```sh
+B="python infra/dev/dev.py backup"
+$B create --keep 10            # sichern und prüfen; behält die 10 neuesten
+$B list                        # vorhandene Backups mit Kennung
+$B verify DATEI                # ganz lesen und prüfen
+$B status                      # Journal, offene Löschungen, unterbrochene Wiederherstellung
+$B history                     # Verlauf aller Läufe
+$B restore DATEI               # Trockenlauf: zeigt, was zurückkäme und was gelöscht bleibt
+$B restore DATEI --confirm KENNUNG                     # ausführen, API vorher beenden
+$B restore DATEI --project ID [--replace] --confirm …  # nur ein Projekt
+$B restore DATEI --revive asset:ID --confirm …         # Gelöschtes bewusst zurückholen
+$B recover                     # nach einem Abbruch
+$B rebuild-journal --database-is-current   # Journal verloren, Datenbank aktuell
+```
+
+Automatisch: `dev.py --backup-every 24 --backup-keep 14`, sonst `python -m immo_api.backup watch --every-hours 24 --keep 14`. Ende mit Code 3: Trockenlauf mit ungeklärten Löschungen.
+
+Muss nach einem Abbruch von Hand aufgeräumt werden (siehe [BACKUP_RESTORE.md](../docs/architecture/BACKUP_RESTORE.md)), läuft die Entwicklungsdatenbank mit `pg_ctl -D <Datenordner>/pg/data -o "-k <Datenordner>/pg -p 54330 -c listen_addresses=''" -w start` (als Benutzer, dem der Ordner gehört).
+
+**Selbst zu tun:** Journal (`journal/`), Backup- und Journalschlüssel regelmässig an einen zweiten, vom Backup getrennten Ort kopieren. Ohne Backup-Schlüssel ist kein Backup lesbar; ohne aktuelles Journal verweigert die Wiederherstellung.
+
+Ausserhalb von `dev.py` braucht das Werkzeug `IMMO_ADMIN_DATABASE_URL` (Administratorrolle, nie für die API) und die übrigen Variablen in `env.example`. Nach der Migration auf 0007 einmal `python -m immo_api.backup adopt-journal`.
+
 ## Lockdatei
 
 `requirements.lock` enthält alle Python-Pakete samt Entwicklungspaketen mit Prüfsummen. Nach jeder Änderung an den Abhängigkeiten in `pyproject.toml`, mit Python 3.12 und pip-tools 7.7:
@@ -36,11 +64,11 @@ pip install --require-hashes --only-binary :all: -r requirements.lock && python 
 
 ## Grenzen
 
-- Der CI-Workflow wurde noch nie auf GitHub ausgeführt; nur seine Befehle liefen lokal.
+- Der CI-Workflow lief zuerst am 2026-12-26 auf GitHub, erfolgreich für `dec1eeb` ([Lauf 51921450631](https://github.com/Wertcheck/3D-Immo/actions/runs/51921450631)); Browsertests sind nicht enthalten.
 - Prüfsummen belegen, dass Pakete seit dem Sperren unverändert sind, nicht dass sie harmlos sind. Eine Suche nach bekannten Schwachstellen fehlt. `pip` selbst und die Pakete des Runners (PostgreSQL, Node) sind nicht gesperrt.
 - Eine eigene Lockdatei nur für den Betrieb (ohne Entwicklungspakete) fehlt.
 - Der Secret-Scan kennt nur Muster und prüft nicht die Historie.
 
 ## Fehlt
 
-Staging, Deployment, Monitoring, Backups, Secret-Store, Container, S3 (Q-11).
+Staging, Deployment, Monitoring, Backups an einem zweiten Ort, Secret-Store, Container, S3 (Q-11).

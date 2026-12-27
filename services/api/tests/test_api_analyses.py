@@ -638,6 +638,11 @@ def test_switch_is_off_by_default_and_strict(env: Env, tmp_path: Path, monkeypat
     for name, value in {"DATABASE_URL": "x", "OIDC_ISSUER": "x", "OIDC_AUDIENCE": "x", "STORAGE_ROOT": str(tmp_path),
                         "STORAGE_KEY_FILE": str(tmp_path / "key")}.items():
         monkeypatch.setenv(f"IMMO_{name}", value)
+    monkeypatch.setenv("IMMO_JOURNAL_FILE", str(tmp_path.parent / "journal.jsonl"))
+    monkeypatch.setenv("IMMO_JOURNAL_KEY_FILE", str(tmp_path / "key"))
+    with pytest.raises(ValueError, match="chmod 600"):
+        from_env()
+    (tmp_path / "key").chmod(0o600)
     monkeypatch.delenv("IMMO_FLOORPLAN_PROPOSALS", raising=False)
     assert from_env().floorplan_proposals is False
     monkeypatch.setenv("IMMO_FLOORPLAN_PROPOSALS", "1")
@@ -704,10 +709,13 @@ def test_runner_as_its_own_process(env: Env, tmp_path: Path) -> None:
     t = env.tenant()
     row = _request(env, t)
     (tmp_path / "key").write_bytes(env.settings.storage_key)
+    (tmp_path / "journal").write_bytes(env.settings.journal_key)
+    (tmp_path / "journal").chmod(0o600)
     child = subprocess.Popen([sys.executable, "-B", "-m", "immo_api.jobs"], env={
         "PATH": os.environ["PATH"], "PYTHONPATH": os.pathsep.join(p for p in sys.path if p),
         "IMMO_DATABASE_URL": env.settings.database_url, "IMMO_OIDC_ISSUER": "x", "IMMO_OIDC_AUDIENCE": "x",
         "IMMO_STORAGE_ROOT": str(env.settings.storage_root), "IMMO_STORAGE_KEY_FILE": str(tmp_path / "key"),
+        "IMMO_JOURNAL_FILE": str(env.settings.journal_file), "IMMO_JOURNAL_KEY_FILE": str(tmp_path / "journal"),
         "IMMO_FLOORPLAN_PROPOSALS": "1", "IMMO_ANALYSIS_WORKERS": "0"})
     try:
         deadline = time.monotonic() + 30

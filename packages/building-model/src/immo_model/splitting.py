@@ -133,7 +133,7 @@ class Split:
         touched = set() if room is None else {s.wall_id for ring in self.rings(room.boundary.value) for s in ring}
         halves = [i for i in self.new_ids if i in touched] or list(self.new_ids)
         first = replace(m, wall_id=halves[0])
-        return (first, *(replace(m, id=_second_id(i, m.id), wall_id=i) for i in halves[1:]))
+        return (first, *(replace(m, id=second_id(i, m.id), wall_id=i) for i in halves[1:]))
 
     def placement(self, at: Placement) -> Placement | None:
         """Bezüge eines Löschvermerks. None: die Stelle liegt über der Teilung und braucht ihre feste Lage."""
@@ -155,6 +155,7 @@ class Split:
         return replace(level, **changes)
 
 
-def _second_id(wall_id: str, material_id: str) -> str:
+def second_id(wall_id: str, material_id: str) -> str:
+    """Kennung der Kopie eines Materials auf dem zweiten Teil."""
     name = f"{wall_id}:{material_id}"
     return name if len(name) <= 128 else f"mat_{hashlib.sha256(name.encode()).hexdigest()[:32]}"

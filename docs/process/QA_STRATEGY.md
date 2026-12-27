@@ -2,7 +2,7 @@
 
 ## Testebenen
 
-Zielbild. Stand 2026-12-26 fehlen: S3-Testdienst (kein S3-Adapter), visuelle Referenzvergleiche, Lasttests, Video, Browsertests in der CI und eine automatische Schwachstellensuche. Die CI lief noch nie auf GitHub.
+Zielbild. Stand 2026-12-26 fehlen: S3-Testdienst (kein S3-Adapter), visuelle Referenzvergleiche, Lasttests, Video, Browsertests in der CI und eine automatische Schwachstellensuche. Die CI lief zuerst am 2026-12-26 auf GitHub, erfolgreich für `dec1eeb` ([Lauf 51921450631](https://github.com/Wertcheck/3D-Immo/actions/runs/51921450631)).
 
 | Ebene | Gegenstand | Verantwortlich |
 |---|---|---|
@@ -15,6 +15,7 @@ Zielbild. Stand 2026-12-26 fehlen: S3-Testdienst (kein S3-Adapter), visuelle Ref
 | Evaluierung | Rekonstruktion und KI auf getrennten Testsets | reconstruction, interior; QA prüft Protokoll |
 | Performance und Last | NFR-02, NFR-03 | QA |
 | Video | Formatgrenzen, defekte Dateien, Tonspur und Standort entfernt, Benchmark-Protokoll | reconstruction; QA und security-reviewer prüfen |
+| Wiederherstellung | echte Backup-Dateien, eigene Datenbank und Ablage je Fall, Werkzeug als eigener Prozess, Prüfung über die API (`test_backup_restore.py`); Gelöschtes bleibt gelöscht | platform, QA |
 | Sicherheit | Upload-Fuzzing, Prompt-Injection, Abhängigkeiten | security-reviewer prüft, QA automatisiert |
 
 ## Regeln

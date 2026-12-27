@@ -20,3 +20,4 @@ Neue ADRs nach [Vorlage](0000-template.md), Ablauf im Skill `immo-architecture-d
 | [0014](0014-element-identity-across-runs.md) | Wiedererkennung gelöschter Elemente über Läufe | Vorgeschlagen |
 | [0015](0015-schema-freeze.md) | Einfrieren und Migration der Modellschemas | Vorgeschlagen |
 | [0016](0016-browser-geometry.md) | Geometrieableitung im Browser zusätzlich zum Server | Vorgeschlagen |
+| [0017](0017-deletion-journal-and-restore.md) | Löschjournal ausserhalb der Datenbank, Wiederherstellung nur über das Werkzeug | Vorgeschlagen |

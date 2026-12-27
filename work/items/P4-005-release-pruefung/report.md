@@ -72,3 +72,7 @@ Aus dem Code hergeleitet, nicht mit einem echten Backup nachgestellt (es gibt ke
 - ADR-0007: Dateisystem-Ablage für das private Profil ausdrücklich zulassen; S3 erst vor öffentlichem Betrieb.
 - ADR-0009: unverändert behalten; die Mandantentrennung kostet privat wenig und hält die Erweiterung offen.
 - ADR-0005: Nachtrag, dass Snapshots als `text` statt JSONB gespeichert werden.
+
+## Nachtrag 2026-12-26: CI und P-01
+- Die GitHub-CI lief nach dem Push von `dec1eeb` zum ersten Mal, erfolgreich ([Lauf 51921450631](https://github.com/Wertcheck/3D-Immo/actions/runs/51921450631)). Browsertests sind dort nicht enthalten.
+- P-01 wird in [P4-006](../P4-006-backup-restore/order.md) bearbeitet; der Stand oben beschreibt den Zustand davor.

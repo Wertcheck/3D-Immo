@@ -14,7 +14,9 @@ from pydantic import Field
 from . import modeling
 from .access import Action, Scope, User, authorized
 from .config import Settings
-from .deletion import clear_shares, delete, end_project_shares
+from .deletion import (
+    check_deletable, clear_shares, confirm_deletions, delete, end_project_shares, note_revision,
+)
 from .idempotency import IdempotencyKey, attempt
 from .limits import extend_budget, quota, reserve_bytes
 from .problems import Problem, not_found
@@ -178,6 +180,9 @@ async def append(request: Request, response: Response, user_id: UUID, building_i
     """Zweite Transaktion nach der Berechnung: Rechte, Kopf und Kontingente erneut prüfen, dann anhängen."""
     settings = request.app.state.settings
     source_gone, last = any(r["sourceGone"] for r in results), results[-1]
+    if any(r["journal"]["splits"] or r["journal"]["vanished"] for r in results):
+        check_deletable(request)
+    noted = 0
     async with authorized(request, user_id, action, building=building_id) as scope:
         await reserve_bytes(scope.connection, scope.tenant_id, sum(map(_size, results)),
                             settings.max_bytes_per_organization)
@@ -191,9 +196,12 @@ async def append(request: Request, response: Response, user_id: UUID, building_i
             await confirm(scope)
         for seq, result in enumerate(results, row["head_seq"] + 1):
             await _store(scope, building_id, seq, result, settings)
+            noted += await note_revision(scope, building_id, **result["journal"])
         await scope.connection.execute(
             "UPDATE immo.buildings SET head_seq = $3, head_revision = $4 WHERE tenant_id = $1 AND id = $2",
             scope.tenant_id, building_id, row["head_seq"] + len(results), last["id"])
+    if noted:
+        await confirm_deletions(request)
     if source_gone:
         await clear_shares(request, scope.tenant_id)
     return BuildingOut(id=building_id, project_id=row["project_id"], name=row["name"],

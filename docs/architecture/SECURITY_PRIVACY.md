@@ -114,7 +114,8 @@ Fristen sind Vorschläge und juristisch zu bestätigen.
 | Bilder und Raumdaten an LLM/Bild-KI | externer Anbieter | nur nach Minimierung und Unkenntlichmachung **vor dem Versand**; keine Speicherung beim Anbieter vereinbaren |
 | Konto- und Abrechnungsdaten | Backend, Zahlungsanbieter | gesetzliche Fristen |
 | Logs, Audit | Monitoring | 30 Tage bzw. 1 Jahr |
-| Backups | Storage | 35 Tage rollierend |
+| Backups | Storage | 35 Tage rollierend; das Werkzeug kennt bisher nur eine Anzahl (`--keep`) |
+| Lösch-, Widerrufs- und Rechtejournal | eigener Ort ausserhalb der Backups | länger als das älteste Backup; heute unbegrenzt |
 
 Die Unkenntlichmachung läuft als eigener Schritt in einem CPU-Worker innerhalb der eigenen Infrastruktur, bevor ein Bild an externe Anbieter geht. Schlägt er fehl oder ist er unsicher, wird nicht gesendet. Seine Güte ist noch nicht evaluiert. Derselbe Schritt läuft vor jeder Freigabe foto- oder videobasierter Inhalte (FR-47) und erzeugt für FR-46 eine eigene Videofassung; freigegeben wird nur diese. Das Gütekriterium ist offen (Q-19).
 
@@ -124,7 +125,7 @@ Die Unkenntlichmachung läuft als eigener Schritt in einem CPU-Worker innerhalb 
 - EXIF-GPS beim Upload entfernen oder nur nach Einwilligung als Georeferenz übernehmen.
 - Erkennung und Unkenntlichmachung von Gesichtern und lesbaren Dokumenten vor Freigabe (Zielvorgabe; Güte zu evaluieren).
 - Löschung entfernt Originale, Derivate, Caches; Backups laufen nach definierter Frist aus.
-- Ein Lösch-, Widerrufs- und Rechtejournal (auch entzogene Rollen und Mitgliedschaften; nur IDs und Zeitpunkte) liegt außerhalb der Backups, ist nur anfügbar und wird länger aufbewahrt als die Backups. Nach jeder Wiederherstellung wird es angewendet; ohne vollständiges Journal wird das System nicht freigeschaltet.
+- Ein Lösch-, Widerrufs- und Rechtejournal (auch entzogene Rollen und Mitgliedschaften; nur IDs und Zeitpunkte) liegt außerhalb der Backups, ist nur anfügbar und wird länger aufbewahrt als die Backups. Nach jeder Wiederherstellung wird es angewendet; ohne vollständiges Journal wird das System nicht freigeschaltet. Umgesetzt für den Betrieb auf einem Rechner, samt Grenzen: [BACKUP_RESTORE.md](BACKUP_RESTORE.md).
 - Nutzer bestätigt, die Rechte an Grundriss und Fotos zu besitzen.
 - Kennzeichnung KI-generierter Bilder. Art. 50 der EU-KI-Verordnung gilt nach Sekundärquellen seit dem 2026-08-02, ein neues Produkt muss also ab Start konform sein (EUR-Lex war bei der Prüfung nicht erreichbar). Umfang sowie Lauterkeitsrecht bei Immobilienwerbung juristisch klären (Q-10).
 - Abgebildete Dritte (Bewohner, Mieter): Rechtsgrundlage und Informationspflichten juristisch klären; Aufnahmehinweis in der App.

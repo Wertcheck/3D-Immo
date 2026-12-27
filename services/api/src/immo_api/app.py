@@ -17,7 +17,8 @@ from .access import User
 from .auth import TokenVerifier
 from .config import Settings
 from .db import create_pool
-from .deletion import sweep_forever
+from .deletion import check_journal, sweep_forever
+from .journal import Journal
 from .jobs import run_forever
 from .limits import BUDGET, Limiter
 from .schemas import Schema
@@ -106,14 +107,20 @@ def create_app(settings: Settings) -> FastAPI:
     # Fehlkonfiguration bricht den Start ab
     verifier = TokenVerifier(settings)
     store = FileStore(settings.storage_root, settings.storage_key, settings.public_url)
+    journal = Journal(settings.journal_file, settings.journal_key)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.pool = await create_pool(settings.database_url)
+        try:
+            await check_journal(app.state.pool, journal)
+        except BaseException:
+            await app.state.pool.close()
+            raise
         app.state.limiter = Limiter(settings)
         await app.state.limiter.start()
         app.state.analysis_wake = asyncio.Event()
-        background = [asyncio.create_task(sweep_forever(app.state.pool, store, settings))]
+        background = [asyncio.create_task(sweep_forever(app.state.pool, store, settings, journal))]
         if settings.jwks_url:
             background.append(asyncio.create_task(verifier.keep_fresh()))
         if settings.floorplan_proposals:
@@ -133,6 +140,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.settings = settings
     app.state.verifier = verifier
     app.state.store = store
+    app.state.journal = journal
     problems.install(app)
     app.add_middleware(BodyLimit, limit=settings.max_body_bytes)
     app.add_middleware(TimeBudget, seconds=settings.request_timeout_s)

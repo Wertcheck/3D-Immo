@@ -23,6 +23,7 @@
 | Gelöschtes wiedererkennen | Löschvermerke, Konflikt oder Offenlegung | 0014 |
 | Modellschema | bis zu echten Daten nur additive Änderungen, dann eingefroren | 0015 |
 | Geometrie im Browser | zweite Fassung, massgeblich ist Python | 0016 |
+| Backup und Löschintegrität | Löschjournal ausserhalb der Datenbank, Wiederherstellung nur über das Werkzeug | 0017 |
 
 ## Vorgeschlagen: in Phase 0 zu bestätigen
 

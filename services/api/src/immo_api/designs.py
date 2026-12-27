@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from base64 import b64decode
+from collections.abc import Collection
 from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
@@ -17,7 +18,8 @@ from . import designing
 from .access import Action, Scope, User, audit, authorized
 from .building import head_document
 from .config import Settings
-from .deletion import delete
+from .deletion import check_deletable, confirm_deletions, delete, note_contents, note_parts
+from .designing import parts
 from .idempotency import Attempt, IdempotencyKey, attempt
 from .limits import Load, quota, reserve_bytes
 from .problems import Problem, not_found
@@ -166,20 +168,29 @@ async def _current(scope: Scope, variant_id: UUID) -> dict[str, Any]:
 
 
 async def _append(request: Request, user_id: UUID, variant_id: UUID, base: int, result: dict[str, Any],
-                  author: Author = "user", restored_from: int | None = None) -> VariantView:
+                  author: Author = "user", restored_from: int | None = None,
+                  removed: Collection[tuple[str, str]] = ()) -> VariantView:
     """Zweite Transaktion nach der Berechnung: Rechte, Stand und Kontingente erneut prüfen, dann anhängen."""
     settings, variant = request.app.state.settings, result["variant"]
     size = len(_checked(variant, settings.max_variant_bytes).encode())
     async with authorized(request, user_id, Action.EDIT_DESIGN, variant=variant_id) as scope:
         before = await scope.connection.fetchval(
-            "SELECT octet_length(document) FROM immo.variants WHERE tenant_id = $1 AND id = $2",
-            scope.tenant_id, variant_id)
-        await reserve_bytes(scope.connection, scope.tenant_id, 2 * size - (before or 0),
+            "SELECT document FROM immo.variants WHERE tenant_id = $1 AND id = $2", scope.tenant_id, variant_id) or "{}"
+        await reserve_bytes(scope.connection, scope.tenant_id, 2 * size - len(before.encode()),
                             settings.max_bytes_per_organization)
         name = await scope.connection.fetchval(
             "SELECT name FROM immo.variants WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE",
             scope.tenant_id, variant_id)
         await _writable(scope, variant_id, base, settings)
+        # Basisrevision geprüft und Zeile gesperrt: `before` ist der Vorgänger (höchstens umbenannt)
+        old, new = parts(json.loads(before)), parts(variant)
+        gone = [("deleted", *part) for part in old if part not in new or part in removed]
+        if gone:
+            check_deletable(request)
+        await note_parts(scope, variant_id, gone)
+        noted = len(gone)
+        if restored_from is not None:  # sonst ist Gleichnamiges etwas Neues, und das Alte bleibt gelöscht
+            noted += await note_contents(scope, variant_id, old, new)
         variant["name"] = name  # gehört nicht zum Verlauf und kann sich während der Rechnung geändert haben
         document = _checked(variant, settings.max_variant_bytes)
         await scope.connection.execute(
@@ -187,6 +198,8 @@ async def _append(request: Request, user_id: UUID, variant_id: UUID, base: int, 
             "WHERE tenant_id = $1 AND id = $2", scope.tenant_id, variant_id, variant["revision"],
             variant["buildingRevisionId"], document)
         await _record(scope, variant, document, author, restored_from)
+    if noted:
+        await confirm_deletions(request)
     return VariantView(**result)
 
 
@@ -300,7 +313,8 @@ async def apply_design(variant_id: UUID, body: DesignOperationsIn, request: Requ
         request, user_id, Action.EDIT_DESIGN, variant_id, body.operations, body.assistant_proposal,
         base=body.base_revision))
     return await _append(request, user_id, variant_id, body.base_revision, result,
-                         "assistant" if body.assistant_proposal else "user")
+                         "assistant" if body.assistant_proposal else "user",
+                         removed=designing.removed(body.operations))
 
 
 async def _restore(request: Request, user_id: UUID, variant_id: UUID, base: int, wanted: int,

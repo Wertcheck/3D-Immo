@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Collection, Mapping, Sequence
 from datetime import timedelta
 from typing import Any, Literal
 from uuid import UUID
@@ -18,8 +19,9 @@ from fastapi import Request, Response
 from .access import Action, Scope, audit, authorized, permitted
 from .config import Settings
 from .db import set_tenant
+from .journal import Journal, JournalError, Lineage, VariantParts, returned, secure
 from .limits import extend_budget
-from .problems import not_found
+from .problems import Problem, not_found
 from .storage import URL_LIFETIME_S, FileStore
 
 _log = logging.getLogger(__name__)
@@ -71,6 +73,137 @@ async def end_project_shares(scope: Scope, project_id: UUID, building_id: UUID |
     return await end_shares(scope, "project", project_id)
 
 
+async def note(scope: Scope, kind: str, object_id: UUID, *, event: str = "deleted", part: str | None = None) -> None:
+    """Löschentscheidung in derselben Transaktion; nach dem Commit `confirm_deletions` aufrufen."""
+    await note_parts(scope, object_id, [(event, kind, part)])
+
+
+async def note_parts(scope: Scope, object_id: UUID, events: Sequence[tuple[str, str, str | None]]) -> None:
+    """`events`: (Ereignis, Art, Teil)."""
+    if events:
+        await scope.connection.executemany(
+            "INSERT INTO immo.deletion_journal (tenant_id, kind, object_id, part, event, actor_id) "
+            "VALUES ($1,$2,$3,$4,$5,$6)",
+            [(scope.tenant_id, kind, object_id, part, event, scope.user_id) for event, kind, part in events])
+
+
+async def note_returned(scope: Scope, object_id: UUID, parts: Sequence[tuple[str, str]]) -> int:
+    """Teile, die wieder da sind, obwohl zuletzt ihre Löschung vermerkt war: ausdrücklich zurückgeholt."""
+    if not parts:
+        return 0
+    rows = await scope.connection.fetch(
+        "INSERT INTO immo.deletion_journal (tenant_id, kind, object_id, part, event, actor_id) "
+        "SELECT $1, last.kind, $2, last.part, 'restored', $5 FROM ("
+        "  SELECT DISTINCT ON (j.kind, j.part) j.kind, j.part, j.event FROM immo.deletion_journal j "
+        "  JOIN unnest($3::text[], $4::text[]) AS p (kind, part) ON p.kind = j.kind AND p.part = j.part "
+        "  WHERE j.tenant_id = $1 AND j.object_id = $2 ORDER BY j.kind, j.part, j.id DESC) last "
+        "WHERE last.event = 'deleted' RETURNING 1",
+        scope.tenant_id, object_id, [k for k, _ in parts], [p for _, p in parts], scope.user_id)
+    return len(rows)
+
+
+async def note_contents(scope: Scope, variant_id: UUID, old: Mapping[tuple[str, str], str],
+                        new: Mapping[tuple[str, str], str]) -> int:
+    """Undo oder früherer Stand einer Variante; `old`, `new`: Teile mit Artikel oder Material.
+
+    War unter der ID schon etwas gelöscht, ist nur zurückgeholt, was jetzt dort steht (`journal.returned`), nicht alles,
+    was die ID je trug. Was dafür verschwindet, gilt wieder als gelöscht.
+    """
+    changed = [p for p in new if old.get(p) != new[p]]
+    if not changed:
+        return 0
+    states = VariantParts(await scope.connection.fetch(
+        "SELECT kind, part, event FROM immo.deletion_journal WHERE tenant_id = $1 AND object_id = $2 "
+        "AND kind IN ('item', 'surface') ORDER BY id", scope.tenant_id, variant_id))
+    events: list[tuple[str, str, str | None]] = []
+    for kind, part in changed:
+        what = new[kind, part]
+        if states.deleted((kind, part), what):
+            events += [("deleted", kind, part)] if (kind, part) in old else []
+            events.append(("restored", kind, returned(part, what)))
+    await note_parts(scope, variant_id, events)
+    return len(events)
+
+
+async def note_revision(scope: Scope, building_id: UUID, *, splits: Sequence[str], vanished: Sequence[tuple[str, str]],
+                        appeared: Sequence[tuple[str, str]], created: Sequence[tuple[str, str]],
+                        present: Collection[tuple[str, str]] | None) -> int:
+    """Was eine Revision am Bestand der Teile ändert (`modeling._journal`); Zahl der Einträge.
+
+    Danach sagt das letzte Ereignis jedes Teils, ob es da ist: Jedes Verschwinden gilt als Löschung, auch durch Undo
+    eines Hinzufügens oder mit einer Etage. Geteilte Wände zählen dabei als dasselbe wie ihre Stücke (`Lineage`): Mit der
+    ganzen Wand sind auch frühere Stücke gelöscht oder wieder da, und umgekehrt.
+    """
+    if created and await scope.connection.fetchval(
+            "SELECT EXISTS (SELECT FROM unnest($3::text[], $4::text[]) AS p (kind, part) WHERE (SELECT j.event "
+            "FROM immo.deletion_journal j WHERE j.tenant_id = $1 AND j.object_id = $2 AND j.kind = p.kind "
+            "AND j.part = p.part ORDER BY j.id DESC LIMIT 1) = 'deleted')",
+            scope.tenant_id, building_id, [k for k, _ in created], [p for _, p in created]):
+        # Nach einer Wiederherstellung kennt das Modell solche IDs nicht mehr. Unter der ID stünde sonst Neues, und
+        # ein Backup dürfte das Gelöschte zurückbringen
+        raise Problem(422, "Operation abgewiesen: Entfernte ID nicht wiederverwenden")
+    await note_parts(scope, building_id, [("set", "split", part) for part in splits])
+    noted = len(splits) + await note_returned(scope, building_id, appeared)
+    if present is None:
+        return noted
+    rows = await scope.connection.fetch(
+        "SELECT DISTINCT ON (kind, part) kind, part, event FROM immo.deletion_journal WHERE tenant_id = $1 "
+        "AND object_id = $2 AND kind IN ('element', 'level', 'source', 'split') ORDER BY kind, part, id DESC",
+        scope.tenant_id, building_id)
+    lineage = Lineage(r["part"] for r in rows if r["kind"] == "split")
+    last = {(r["kind"], r["part"]): r["event"] for r in rows if r["kind"] != "split"}
+    here = {(kind, part) for kind, part in present}
+    elements = {part for kind, part in here if kind == "element"}
+    related = {("element", i) for pair in lineage.parents.items() for i in pair}
+    changed = [(kind, part) for kind, part in vanished] + sorted(related | {k for k, e in last.items() if e == "deleted"})
+    events: list[tuple[str, str, str | None]] = []
+    for kind, part in dict.fromkeys(changed):
+        there = (kind, part) in here or kind == "element" and lineage.covered(part, elements)
+        if last.get((kind, part), "restored") != (event := "restored" if there else "deleted"):
+            events.append((event, kind, part))
+    await note_parts(scope, building_id, events)
+    return noted + len(events)
+
+
+def check_deletable(request: Request) -> None:
+    """Vor der Löschung: Ohne beschreibbares Journal wird nicht gelöscht."""
+    try:
+        request.app.state.journal.check_writable()
+    except JournalError as error:
+        _log.error("%s", error)
+        raise Problem(503, "Löschen ist gerade nicht möglich: Das Löschjournal ist nicht beschreibbar",
+                      code="journal_unavailable") from None
+
+
+async def confirm_deletions(request: Request) -> None:
+    """Nach dem Commit und vor der Antwort: sichert die Entscheidung ausserhalb der Datenbank."""
+    state = request.app.state
+    try:
+        async with state.pool.acquire(timeout=state.settings.acquire_timeout_s) as connection:
+            matching = await secure(connection, state.journal)
+    except (JournalError, asyncpg.PostgresError, OSError, TimeoutError) as error:
+        _log.error("Löschung noch nicht im Löschjournal gesichert: %s", error or type(error).__name__)
+        raise Problem(503, "Gelöscht, aber noch nicht im Löschjournal gesichert; das wird automatisch nachgeholt",
+                      code="journal_pending") from None
+    if not matching:
+        _log.error("%s", MISMATCH)
+        raise Problem(503, "Gelöscht, aber Datenbank und Löschjournal passen nicht zusammen; bitte den Betreiber "
+                           "verständigen", code="journal_mismatch")
+
+
+#: Ein eingespielter alter Stand; Gelöschtes käme unbemerkt zurück.
+MISMATCH = ("Die Datenbank ist älter als das Löschjournal. Wiederherstellungen nur mit `python -m immo_api.backup "
+            "restore`; ein vorhandenes Journal in eine leere Datenbank übernimmt `adopt-journal`")
+
+
+async def check_journal(pool: asyncpg.Pool, journal: Journal) -> None:
+    """Beim Start: Passen Datenbank und Journal nicht zusammen, käme Gelöschtes unbemerkt zurück."""
+    await asyncio.to_thread(journal.read)  # die ganze Kette, nicht nur ihr Ende
+    async with pool.acquire() as connection:
+        if not await secure(connection, journal):
+            raise JournalError(MISMATCH)
+
+
 async def delete(request: Request, user_id: UUID, kind: Kind, object_id: UUID) -> Response:
     """Beendet betroffene Freigaben sofort; löscht danach Zeilen samt Abhängigen und Objekte.
 
@@ -78,6 +211,7 @@ async def delete(request: Request, user_id: UUID, kind: Kind, object_id: UUID) -
     Scheitert sie, bleiben die Freigaben beendet.
     """
     state, settings = request.app.state, request.app.state.settings
+    check_deletable(request)
     table, column, action, project = _TARGETS[kind]
     target: dict[str, UUID] = {kind: object_id}
     async with authorized(request, user_id, action, **target) as scope:
@@ -110,12 +244,14 @@ async def delete(request: Request, user_id: UUID, kind: Kind, object_id: UUID) -
                                          tenant, object_id, timeout=settings.deletion_timeout_s) is None:
                 raise not_found()
             await audit(scope, f"{kind}.deleted", object_id)
-            await connection.execute("INSERT INTO immo.deletion_journal (tenant_id, kind, object_id) "
-                                     "VALUES ($1, $2, $3)", tenant, kind, object_id)
+            await note(scope, kind, object_id)
             keys = [r["key"] for r in await connection.fetch(  # vom Trigger in dieser Transaktion angemeldet
                 "SELECT key FROM immo.object_deletions WHERE tenant_id = $1 AND created_at = now()", tenant)]
-    await delete_objects(state, keys, settings.request_timeout_s)
-    await clear_shares(request, scope.tenant_id)
+    try:
+        await confirm_deletions(request)
+    finally:  # die Zeilen sind weg, also auch die Dateien
+        await delete_objects(state, keys, settings.request_timeout_s)
+        await clear_shares(request, scope.tenant_id)
     return Response(status_code=204, headers={"X-Ended-Shares": str(ended)})
 
 
@@ -155,7 +291,8 @@ async def clear_shares(request: Request, tenant_id: UUID) -> None:
         _log.warning("Beendete Freigaben noch nicht entfernt: %s", type(error).__name__)
 
 
-async def sweep(pool: asyncpg.Pool, store: FileStore, settings: Settings, *, age_s: float | None = None) -> None:
+async def sweep(pool: asyncpg.Pool, store: FileStore, settings: Settings, journal: Journal | None = None, *,
+                age_s: float | None = None) -> None:
     """Verfallene Uploads, beendete Freigaben und angemeldete Objekte entfernen.
 
     Anmeldungen bleiben, bis kein begonnener Upload und keine Prüfung das Objekt mehr schreiben kann.
@@ -188,12 +325,19 @@ async def sweep(pool: asyncpg.Pool, store: FileStore, settings: Settings, *, age
             await connection.execute("SELECT immo.forget_objects($1)", [k for k in keys if k not in left])
     if failed:
         _log.error("%d Objekte lassen sich nicht löschen", failed)
+    if journal is not None:
+        async with pool.acquire(timeout=settings.acquire_timeout_s) as connection:
+            try:
+                if not await secure(connection, journal):
+                    _log.error("%s", MISMATCH)
+            except JournalError as error:
+                _log.error("Löschungen noch nicht im Löschjournal gesichert: %s", error)
 
 
-async def sweep_forever(pool: asyncpg.Pool, store: FileStore, settings: Settings) -> None:
+async def sweep_forever(pool: asyncpg.Pool, store: FileStore, settings: Settings, journal: Journal) -> None:
     while True:
         try:
-            await sweep(pool, store, settings)
+            await sweep(pool, store, settings, journal)
         except Exception as error:  # noqa: BLE001 - nächster Durchgang versucht es erneut
             _log.warning("Aufräumen fehlgeschlagen: %s", type(error).__name__)
         await asyncio.sleep(settings.sweep_interval_s)

@@ -17,8 +17,8 @@
 | R-11 | Videos üblicher Nutzer (Schwenks, Stabilisierung, wenig Parallaxe) reichen nicht | hoch | hoch | Benchmark, Aufnahmehilfe, ehrliche Ablehnung | 0/3 |
 | R-12 | GPU-Kosten und Laufzeit je Video zu hoch | hoch | hoch | Keyframe-Grenzen, Kontingente, Messung in P0 | 0 |
 | R-13 | Codec-Patente oder GPL-Build beim Video-Decoding | mittel | mittel | LGPL-Build, juristische Prüfung | 0 |
-| P-01 | Nach einer Backup-Wiederherstellung ist Gelöschtes wieder da, auch widerrufene Freigaben und Rechte; Backup und Dateiablage können auseinanderlaufen | hoch | hoch | Backup-Konzept, Journal ausserhalb der Backups, Probe; **Anforderung schon für private Nutzung**, offen | vor privater Nutzung |
-| P-02 | Betriebsschutz fehlt | hoch | hoch | Anmeldung, Verschlüsselung und Backup vor privater Nutzung; öffentliche Maßnahmen zurückgestellt, nicht erledigt ([Private-First](DEVELOPMENT_ROADMAP.md#private-first-strategie)) | vor privater bzw. öffentlicher Nutzung |
+| P-01 | Nach einer Backup-Wiederherstellung ist Gelöschtes wieder da, auch widerrufene Freigaben und Rechte; Backup und Dateiablage können auseinanderlaufen | niedrig | hoch | Umgesetzt mit P4-006 ([BACKUP_RESTORE.md](../architecture/BACKUP_RESTORE.md)). Rest: Journal und Schlüssel liegen zunächst auf demselben Rechner, Kopie an zweitem Ort ist Handarbeit. Vor öffentlichem Betrieb: Umfang des Journals und Aufwand sehr vieler Teilungen begrenzen | vor privater Nutzung |
+| P-02 | Betriebsschutz fehlt | hoch | hoch | Anmeldung und Verschlüsselung des Datenträgers vor privater Nutzung (Backup umgesetzt, P4-006); öffentliche Maßnahmen zurückgestellt, nicht erledigt ([Private-First](DEVELOPMENT_ROADMAP.md#private-first-strategie)) | vor privater bzw. öffentlicher Nutzung |
 
 W = Wahrscheinlichkeit, A = Auswirkung (Einschätzung, nicht gemessen).
 

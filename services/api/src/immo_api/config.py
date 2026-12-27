@@ -21,6 +21,10 @@ class Settings:
     storage_root: Path
     storage_key: bytes = field(repr=False)
     """Signiert Upload-Adressen; mindestens 32 zufällige Byte."""
+    journal_file: Path
+    """Löschjournal; muss ausserhalb der Dateiablage und der Datenbank liegen (journal.py)."""
+    journal_key: bytes = field(repr=False)
+    """Verkettet die Einträge des Löschjournals; mindestens 32 zufällige Byte."""
     public_url: str = ""
     """Vorsatz der Upload-Adressen; leer: relativ zur API."""
     cors_origins: tuple[str, ...] = ()
@@ -109,8 +113,17 @@ class Settings:
             raise ValueError("JWKS: nur https oder http://localhost")
         if not 900 <= self.jwks_bridge_s <= 86400:  # kürzer liefe sie zwischen zwei Abrufen ab
             raise ValueError("JWKS-Überbrückung: 900 bis 86400 Sekunden")
+        if self.journal_file.resolve().is_relative_to(self.storage_root.resolve()):
+            raise ValueError("Löschjournal: nicht innerhalb der Dateiablage")
         if self.analysis_lease_s * 0.8 < self.analysis_timeout_s + 15:
             raise ValueError("Lease ist kürzer als eine Analyse")
+
+
+def private_key(name: str) -> bytes:
+    path = Path(os.environ[name])
+    if path.stat().st_mode & 0o077:
+        raise ValueError(f"{name}: Schlüsseldatei darf nur für den Besitzer lesbar sein (chmod 600)")
+    return path.read_bytes()
 
 
 def from_env() -> Settings:
@@ -132,6 +145,8 @@ def from_env() -> Settings:
         jwks_bridge_s=float(os.environ.get("IMMO_OIDC_JWKS_BRIDGE_S", "") or 3600),
         storage_root=Path(os.environ["IMMO_STORAGE_ROOT"]),
         storage_key=Path(os.environ["IMMO_STORAGE_KEY_FILE"]).read_bytes(),
+        journal_file=Path(os.environ["IMMO_JOURNAL_FILE"]),
+        journal_key=private_key("IMMO_JOURNAL_KEY_FILE"),
         public_url=os.environ.get("IMMO_PUBLIC_URL", ""),
         cors_origins=items("IMMO_CORS_ORIGINS"),
         floorplan_proposals=switch("IMMO_FLOORPLAN_PROPOSALS"),

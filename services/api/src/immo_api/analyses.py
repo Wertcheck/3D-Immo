@@ -18,6 +18,7 @@ from .access import Action, Scope, User, audit, authorized
 from .building import (
     BuildingOut, RevisionId, UncheckedDeletion, append, building_head, head_document, latest_conflicts,
 )
+from .deletion import check_deletable, confirm_deletions, note
 from .limits import extend_budget
 from .problems import Problem, not_found
 from .schemas import NIL, Limit, Page, Schema, page
@@ -205,13 +206,14 @@ async def delete_analysis(analysis_id: UUID, request: Request, user_id: User) ->
 
     Eine laufende Rechnung endet nach höchstens etwa 2 s. Kontingent und Rang in der Warteschlange bleiben verbraucht.
     """
+    check_deletable(request)
     async with authorized(request, user_id, Action.EDIT_MODEL, analysis=analysis_id) as scope:
         if await scope.connection.fetchval("DELETE FROM immo.analyses WHERE tenant_id = $1 AND id = $2 RETURNING 1",
                                            scope.tenant_id, analysis_id) is None:
             raise not_found()
         await audit(scope, "analysis.deleted", analysis_id)
-        await scope.connection.execute("INSERT INTO immo.deletion_journal (tenant_id, kind, object_id) "
-                                       "VALUES ($1, 'analysis', $2)", scope.tenant_id, analysis_id)
+        await note(scope, "analysis", analysis_id)
+    await confirm_deletions(request)
     request.app.state.analysis_wake.set()  # ein weiterer Auftrag derselben Person darf jetzt laufen
     return Response(status_code=204)
 

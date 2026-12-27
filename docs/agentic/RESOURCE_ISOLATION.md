@@ -18,7 +18,7 @@ Grundsatz: Andere Projekte dürfen Wissen liefern, aber keine operativen Ressour
 | Guard | `.claude/hooks/immo_isolation_guard.py`, fail-closed | Schutz gegen Versehen |
 | Rückfragen | `.claude/settings.json` (unten) | abhängig vom Berechtigungsmodus |
 | Aufgaben | eigene Queue unter `work/` | organisatorisch |
-| Konsistenz | `tools/check_foundation.py`, `tests/guard/test_isolation_guard.py` | prüfbar; im CI-Workflow enthalten, der noch nie auf GitHub lief |
+| Konsistenz | `tools/check_foundation.py`, `tests/guard/test_isolation_guard.py` | prüfbar; im CI-Workflow enthalten, der seit 2026-12-26 auf GitHub läuft |
 | Laufzeit | eigene Cloud-Konten, DB, Buckets, GPU-Kontingente und Secrets je Umgebung | Vorgabe für spätere Phasen |
 
 ## Zulässige Aufrufe

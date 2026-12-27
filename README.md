@@ -9,7 +9,7 @@ Plattform, die aus Grundrissen, Fotos, Videos und Raumscans editierbare, maßst�
 | Bereich | Dokumente |
 |---|---|
 | Produkt | [Vision](docs/product/PRODUCT_VISION.md), [Anforderungen](docs/product/REQUIREMENTS.md) |
-| Architektur | [System](docs/architecture/SYSTEM_ARCHITECTURE.md), [Building Model](docs/architecture/BUILDING_MODEL.md), [Rekonstruktion](docs/architecture/RECONSTRUCTION_ARCHITECTURE.md), [Interior](docs/architecture/INTERIOR_DESIGN_ARCHITECTURE.md), [Mobile](docs/architecture/MOBILE_ARCHITECTURE.md), [Security](docs/architecture/SECURITY_PRIVACY.md) |
+| Architektur | [System](docs/architecture/SYSTEM_ARCHITECTURE.md), [Building Model](docs/architecture/BUILDING_MODEL.md), [Rekonstruktion](docs/architecture/RECONSTRUCTION_ARCHITECTURE.md), [Interior](docs/architecture/INTERIOR_DESIGN_ARCHITECTURE.md), [Mobile](docs/architecture/MOBILE_ARCHITECTURE.md), [Backup](docs/architecture/BACKUP_RESTORE.md), [Security](docs/architecture/SECURITY_PRIVACY.md) |
 | Entscheidungen | [Technologien](docs/architecture/TECHNOLOGY_DECISIONS.md), [Lizenzen](docs/architecture/LICENSE_REGISTER.md), [ADRs](docs/adr/README.md) |
 | Agentic Coding | [Agenten](docs/agentic/AGENT_ARCHITECTURE.md), [Skills](docs/agentic/SKILL_ARCHITECTURE.md), [Orchestrierung](docs/agentic/ORCHESTRATION_GOVERNANCE.md), [Isolation](docs/agentic/RESOURCE_ISOLATION.md) |
 | Prozess | [Roadmap](docs/process/DEVELOPMENT_ROADMAP.md), [QA](docs/process/QA_STRATEGY.md), [Risiken](docs/process/RISKS_AND_OPEN_QUESTIONS.md) |
@@ -37,7 +37,7 @@ python infra/dev/dev.py                      # API, Datenbank, Entwicklungsanmel
 cd apps/web && npm ci && npm run dev         # http://localhost:5173
 ```
 
-Die Entwicklungsanmeldung ist nur für den eigenen Rechner gedacht. Details: `infra/README.md`, `apps/web/README.md`.
+Die Entwicklungsanmeldung ist nur für den eigenen Rechner gedacht. Details, auch zu Backup und Wiederherstellung: `infra/README.md`, `apps/web/README.md`.
 
 ## Prüfen
 

@@ -187,7 +187,7 @@ def test_migration_0005_on_filled_database(env: Env, tmp_path: Any) -> None:
                 "'p', $3) RETURNING id", tenant, project, user)
             await super_.execute("INSERT INTO immo.analyses (tenant_id, asset_id, method, status, started_at, created_by) "
                                  "VALUES ($1, $2, 'm', 'failed', '2026-01-02T00:00:00Z', $3)", tenant, asset, user)
-            assert await migrate(owner) == ["0005_history.sql", "0006_hints.sql"]
+            assert await migrate(owner) == ["0005_history.sql", "0006_hints.sql", "0007_backup.sql"]
             row = await super_.fetchrow("SELECT r.revision, r.document, r.created_by, v.bytes FROM immo.variant_revisions r "
                                         "JOIN immo.variants v ON v.id = r.variant_id")
             assert tuple(row) == (7, '{"ü":1}', user, 8)

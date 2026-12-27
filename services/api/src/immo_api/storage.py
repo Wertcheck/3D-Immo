@@ -59,6 +59,19 @@ async def whole(store: ObjectStore, key: str) -> bytes:
     return b"".join([chunk async for chunk in chunks])
 
 
+def sync_folders(folder: Path, root: Path) -> None:
+    """Auch die Verzeichniseinträge überstehen dann einen Stromausfall."""
+    while True:
+        descriptor = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        if folder == root:
+            return
+        folder = folder.parent
+
+
 async def once(data: bytes) -> AsyncIterator[bytes]:
     yield data
 
@@ -105,6 +118,7 @@ class FileStore:
                 await asyncio.to_thread(os.fsync, file.fileno())
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             os.replace(part, path)
+            await asyncio.to_thread(sync_folders, path.parent, self._root)
         finally:
             part.unlink(missing_ok=True)
 

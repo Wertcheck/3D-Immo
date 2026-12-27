@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+from collections.abc import Collection
 from pathlib import Path
 
 import asyncpg  # type: ignore[import-untyped]
@@ -12,8 +13,12 @@ import asyncpg  # type: ignore[import-untyped]
 MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
 
 
-async def migrate(connection: asyncpg.Connection, directory: Path = MIGRATIONS) -> list[str]:
-    """Wendet fehlende Migrationen an; eine geänderte angewendete Datei ist ein Fehler."""
+async def migrate(connection: asyncpg.Connection, directory: Path = MIGRATIONS,
+                  only: Collection[str] | None = None) -> list[str]:
+    """Wendet fehlende Migrationen an; eine geänderte angewendete Datei ist ein Fehler.
+
+    `only`: nur diese, für das Laden eines Backups im damaligen Schema.
+    """
     applied_now: list[str] = []
     async with connection.transaction():
         await connection.execute("SELECT pg_advisory_xact_lock(hashtext('immo.migrate'))")
@@ -21,6 +26,8 @@ async def migrate(connection: asyncpg.Connection, directory: Path = MIGRATIONS) 
                                  "(name text PRIMARY KEY, sha256 text NOT NULL)")
         done = {r["name"]: r["sha256"] for r in await connection.fetch("SELECT * FROM public.immo_migrations")}
         for path in sorted(directory.glob("[0-9]*.sql")):
+            if only is not None and path.name not in only:
+                continue
             sql = path.read_text(encoding="utf-8")
             checksum = hashlib.sha256(sql.encode()).hexdigest()
             if path.name in done:

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Request, Response
 
 from .access import Action, User, audit, authorized
 from .building import head_model
+from .deletion import check_deletable, confirm_deletions, note
 from .problems import not_found
 from .schemas import NIL, Limit, Page, Schema, page
 
@@ -63,10 +64,13 @@ async def list_hints(building_id: UUID, request: Request, user_id: User,
 async def settle_hint(building_id: UUID, hint_id: UUID, request: Request, user_id: User) -> Response:
     """Als erledigt entfernen; am Gebäude ändert sich nichts. Gilt auch nach Undo; ein späteres Kalibrieren kann es
     erneut nennen."""
+    check_deletable(request)
     async with authorized(request, user_id, Action.EDIT_MODEL, building=building_id) as scope:
         if await scope.connection.fetchval(
                 "DELETE FROM immo.hints WHERE tenant_id = $1 AND building_id = $2 AND id = $3 RETURNING 1",
                 scope.tenant_id, building_id, hint_id) is None:
             raise not_found()
         await audit(scope, "hint.settled", hint_id)
+        await note(scope, "hint", hint_id)
+    await confirm_deletions(request)
     return Response(status_code=204)
