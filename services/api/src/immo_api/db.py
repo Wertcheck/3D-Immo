@@ -8,22 +8,30 @@ from uuid import UUID
 
 import asyncpg  # type: ignore[import-untyped]
 
+from .sealing import Vault, attach, check_database
 
-async def create_pool(url: str) -> asyncpg.Pool:
-    pool = await asyncpg.create_pool(url, min_size=1, max_size=10, command_timeout=10, timeout=10,
+
+async def create_pool(url: str, vault: Vault) -> asyncpg.Pool:
+    async def init(connection: asyncpg.Connection) -> None:
+        await attach(connection, vault)
+        # Fail closed: mit einer privilegierten Rolle wäre RLS wirkungslos.
+        if await connection.fetchval(PRIVILEGED):
+            raise RuntimeError(
+                "Datenbankrolle der Anwendung ist privilegiert, Tabellenbesitzer oder Mitglied von immo_definer")
+        # je Verbindung: Eine API, die einen Schlüsselwechsel verschlafen hat, darf nichts mehr schreiben
+        await check_database(connection)
+
+    return await asyncpg.create_pool(url, min_size=1, max_size=10, command_timeout=10, timeout=10, init=init,
                                      server_settings={"lock_timeout": "5s"})
-    # Fail closed: mit einer privilegierten Rolle wäre RLS wirkungslos.
-    unsafe = await pool.fetchval(
-        "SELECT EXISTS (SELECT FROM pg_roles r WHERE (r.rolsuper OR r.rolbypassrls) "
-        "  AND pg_has_role(current_user, r.oid, 'MEMBER')) "
-        "OR EXISTS (SELECT FROM pg_tables t WHERE t.schemaname = 'immo' "
-        "  AND pg_has_role(current_user, t.tableowner, 'MEMBER')) "
-        "OR EXISTS (SELECT FROM pg_roles r WHERE r.rolname = 'immo_definer' "
-        "  AND pg_has_role(current_user, r.oid, 'MEMBER'))")
-    if unsafe:
-        await pool.close()
-        raise RuntimeError("Datenbankrolle der Anwendung ist privilegiert, Tabellenbesitzer oder Mitglied von immo_definer")
-    return pool
+
+
+PRIVILEGED = (
+    "SELECT EXISTS (SELECT FROM pg_roles r WHERE (r.rolsuper OR r.rolbypassrls) "
+    "  AND pg_has_role(current_user, r.oid, 'MEMBER')) "
+    "OR EXISTS (SELECT FROM pg_tables t WHERE t.schemaname = 'immo' "
+    "  AND pg_has_role(current_user, t.tableowner, 'MEMBER')) "
+    "OR EXISTS (SELECT FROM pg_roles r WHERE r.rolname = 'immo_definer' "
+    "  AND pg_has_role(current_user, r.oid, 'MEMBER'))")
 
 
 async def set_tenant(connection: asyncpg.Connection, tenant_id: UUID) -> None:

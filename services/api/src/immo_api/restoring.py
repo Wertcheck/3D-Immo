@@ -11,8 +11,9 @@ import hashlib
 import hmac
 import json
 import os
-from collections.abc import AsyncIterator, Collection, Iterable, Sequence
-from contextlib import asynccontextmanager
+import re
+from collections.abc import AsyncIterator, Collection, Iterable, Iterator, Sequence
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,10 +24,11 @@ import asyncpg  # type: ignore[import-untyped]
 
 from . import designing, modeling
 from .archive import BackupError, Reader, verify
-from .backups import APPLICATION, FILES, STATE, Place, applied_migrations, create, known_migrations, quoted, tables
+from .backups import APPLICATION, FILES, SEALED, STATE, Place, applied_migrations, create, known_migrations, quoted, tables
 from .journal import Entry, JournalError, Lineage, VariantParts, covers, head_of, returned, secure, store_entries
 from .migrate import migrate
-from .storage import sync_folders
+from .sealing import Rows, SealError, closing, sealed_columns
+from .storage import FileStore, sync_folders
 
 NOBODY = UUID(int=0)
 #: Art -> Tabelle und Schlüsselspalte
@@ -116,15 +118,15 @@ async def _drop(place: Place, name: str) -> None:
         await server.execute(f"DROP DATABASE IF EXISTS {quoted(name)}")
 
 
-def _seal(place: Place, text: str) -> str:
+def _seal(key: bytes, text: str) -> str:
     """Mit dem Backup-Schlüssel: Wer nur ins Backup-Ziel schreiben kann, darf keine Datenbank löschen lassen."""
-    return hmac.new(place.key, b"immo-restore-state\n" + text.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(key, b"immo-restore-state\n" + text.encode(), hashlib.sha256).hexdigest()
 
 
 def _state(place: Place) -> dict[str, Any] | None:
     try:
         seal, _, text = (place.folder / STATE).read_text(encoding="utf-8").partition("\n")
-        if not hmac.compare_digest(seal, _seal(place, text)):
+        if not any(hmac.compare_digest(seal, _seal(key, text)) for key in place.keys):
             raise ValueError
         data: dict[str, Any] = json.loads(text)
     except FileNotFoundError:
@@ -134,6 +136,11 @@ def _state(place: Place) -> dict[str, Any] | None:
                           "dann wie in BACKUP_RESTORE.md beschrieben von Hand aufräumen") from None
     if data["live"] != place.database:
         raise BackupError(f"{STATE} gehört zur Datenbank {data['live']}")
+    # Ein früherer Schlüssel genügt für das Siegel. Gelöscht wird darum nur, was dieses Werkzeug selbst angelegt haben kann
+    run = str(data["staging"]).removeprefix(f"{place.database}_restore_")
+    if not re.fullmatch(r"[0-9a-f]{8}", run) or data["old"] != f"{place.database}_before_{run}" \
+            or data["safety"] and not data["exists"]:
+        raise BackupError(f"{STATE} nennt fremde Datenbanken; Herkunft klären, dann von Hand aufräumen")
     return data
 
 
@@ -141,7 +148,7 @@ def _write_state(place: Place, state: dict[str, Any]) -> None:
     part, text = place.folder / f"{STATE}.neu", json.dumps(state)
     part.unlink(missing_ok=True)
     with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
-        file.write(f"{_seal(place, text)}\n{text}")
+        file.write(f"{_seal(place.key, text)}\n{text}")
         file.flush()
         os.fsync(file.fileno())
     os.replace(part, place.folder / STATE)
@@ -160,13 +167,20 @@ async def recover(place: Place) -> str | None:
     live, files = await _exists(place, state["live"]), list(state["files"])
     switched = await _exists(place, state["old"]) if state["exists"] else live
     await _drop(place, state["staging"])
+    if state.get("writing"):
+        with suppress(BackupError):  # nur solange die Anwendung ausgesperrt ist, stammt alles Angefangene von hier
+            async with place.connect("postgres") as server:
+                await alone(server, state["live"])
+            place.store().drop_parts(0)
+        state["writing"] = False  # ein erneutes `recover` könnte schon neben ihr laufen
+        _write_state(place, state)
     if not live:
         await place.store().delete(files)
     else:
         async with place.connect(state["live"]) as connection:
             if switched:
                 await alone(connection, state["live"])
-            used = {r["key"] for r in await connection.fetch(FILES)}
+            used = {r["key"] for r in await connection.fetch(f"SELECT key FROM ({FILES}) f")}
             await place.store().delete([k for k in files if k not in used])
             if switched and state["safety"]:
                 await _remove_unused(place, used)
@@ -236,8 +250,15 @@ def _check_schema(manifest: dict[str, Any]) -> list[str]:
 
 
 async def _load(place: Place, path: Path, manifest: dict[str, Any], staging: str) -> None:
-    """Legt die Datenbank im Schema des Backups an, füllt sie und migriert sie auf den heutigen Stand."""
-    names = _check_schema(manifest)
+    """Legt die Datenbank im Schema des Backups an, füllt sie und migriert sie auf den heutigen Stand.
+
+    Klartext erreicht PostgreSQL dabei nie: Auch ein Backup von vor der Verschlüsselung wird in deren Schema geladen.
+    """
+    names, vault = _check_schema(manifest), place.vault
+    if vault is None:
+        raise BackupError("Wiederherstellen gibt es nur verschlüsselt")
+    if SEALED not in names:
+        names.append(SEALED)
     async with place.connect("postgres") as server:
         if not await server.fetchval("SELECT count(*) = 3 FROM pg_roles WHERE rolname IN "
                                      "('immo_owner', 'immo_app', 'immo_definer')"):
@@ -251,19 +272,25 @@ async def _load(place: Place, path: Path, manifest: dict[str, Any], staging: str
         columns = await tables(connection)
         if {t: sorted(c) for t, c in columns.items()} != {t: sorted(c) for t, c in manifest["columns"].items()}:
             raise BackupError("Tabellen des Backups passen nicht zu seinem Schema")
+        sealed = await sealed_columns(connection)
+        await connection.execute("INSERT INTO immo.key_check (sealed) VALUES ($1)", "3d-immo")
         loaded: list[str] = []
-        with Reader(path, place.key, manifest["id"]) as reader:
+        with Reader(path, place.keys, manifest["id"]) as reader:
             for name, content in reader.sections():
                 if not name.startswith("tables/"):
                     continue  # Dateien erst, wenn feststeht, welche bleiben
 
-                async def source() -> AsyncIterator[bytes]:
-                    for chunk in content:
-                        yield chunk
-
                 table = name.removeprefix("tables/")
                 if table not in columns:
                     raise BackupError(f"Unbekannte Tabelle im Backup: {table}")
+                rows = closing(vault, table, manifest["columns"][table], sealed.get(table, []))
+
+                async def source(content: Iterator[bytes] = content, rows: Rows = rows) -> AsyncIterator[bytes]:
+                    for chunk in content:
+                        if ready := rows.feed(chunk):
+                            yield ready
+                    rows.end()
+
                 status = await connection.copy_to_table(
                     table, schema_name="immo", columns=manifest["columns"][table], source=source(), format="text")
                 if int(status.split()[-1]) != manifest["rows"][table]:
@@ -415,13 +442,17 @@ async def _compare(connection: asyncpg.Connection, current: asyncpg.Connection, 
     heads = {
         "building": ("SELECT b.id, r.id AS head, r.document FROM immo.buildings b JOIN immo.revisions r ON "
                      "r.building_id = b.id AND r.seq = b.head_seq WHERE b.id = $1", in_building),
-        "variant": ("SELECT id, md5(document) AS head, document FROM immo.variants WHERE id = $1", in_variant)}
+        "variant": ("SELECT id, document AS head, document FROM immo.variants WHERE id = $1", in_variant)}
     for kind, (query, parts) in heads.items():
         for row in await connection.fetch(f"SELECT id FROM immo.{kind}s ORDER BY id"):
-            then, today = await connection.fetchrow(query, row["id"]), await current.fetchrow(query, row["id"])
+            then, name = await connection.fetchrow(query, row["id"]), f"{kind}:{row['id']}"
+            try:
+                today = await current.fetchrow(query, row["id"])
+            except SealError:  # gerade dann wird ein Backup gebraucht
+                report.warnings.append(f"{name}: heutiger Stand ist nicht lesbar; kein Vergleich, es schützt nur das Journal")
+                continue
             if today is None or today["head"] == then["head"]:
                 continue
-            name = f"{kind}:{row['id']}"
             old = await parts(today["document"], name)
             back = [text for key, text in (await parts(then["document"], name)).items()
                     if key not in old and (key[0], row["id"], key[1]) not in revive]
@@ -657,10 +688,22 @@ async def _counts(connection: asyncpg.Connection, project: UUID | None) -> dict[
     return out
 
 
+async def _stored(store: FileStore, key: str, sha256: str) -> bool:
+    digest = hashlib.sha256()
+    try:
+        _, content = await store.read(key)
+        async for chunk in content:
+            digest.update(chunk)
+    except (FileNotFoundError, SealError):
+        return False
+    return digest.hexdigest() == sha256
+
+
 async def _write_files(place: Place, path: Path, identity: str, wanted: dict[str, str]) -> None:
-    """Schreibt nur Dateien, zu denen es im Ergebnis eine Zeile gibt; vorhandene werden unteilbar ersetzt."""
+    """Schreibt nur Dateien, zu denen es im Ergebnis eine Zeile gibt. Was schon richtig da liegt, bleibt unberührt,
+    Beschädigtes wird unteilbar ersetzt."""
     store, left = place.store(), set(wanted)
-    with Reader(path, place.key, identity) as reader:
+    with Reader(path, place.keys, identity) as reader:
         for name, content in reader.sections():
             key = name.removeprefix("files/")
             if not name.startswith("files/") or key not in left:
@@ -670,16 +713,13 @@ async def _write_files(place: Place, path: Path, identity: str, wanted: dict[str
                 for chunk in content:
                     yield chunk
 
-            await store.write(key, chunks())
             left.discard(key)
+            if not await _stored(store, key, wanted[key]):
+                await store.write(key, chunks())
     if left:
         raise BackupError("Backup enthält nicht alle Dateien")
     for key, sha256 in wanted.items():  # was tatsächlich in der Ablage liegt
-        digest = hashlib.sha256()
-        _, stored = await store.read(key)
-        async for chunk in stored:
-            digest.update(chunk)
-        if digest.hexdigest() != sha256:
+        if not await _stored(store, key, sha256):
             raise BackupError("Eine Datei liess sich nicht richtig ablegen")
 
 
@@ -728,14 +768,15 @@ async def _copy_project(source: asyncpg.Connection, target: asyncpg.Connection, 
 
 async def restore(place: Place, path: Path, *, confirm: str | None = None, project: UUID | None = None,
                   replace: bool = False, revive: Sequence[str] = (), journal_lost: bool = False,
-                  safety_backup: bool = True) -> Report:
+                  other_key: bool = False, safety_backup: bool = True) -> Report:
     """Ohne `confirm` ein vollständiger Trockenlauf: alles bis auf das Umschalten. Der Aufrufer hält `exclusive`.
 
-    `confirm` ist die Kennung des Backups. Bestand, Dateien und Journal bleiben bei jedem Fehler wie zuvor.
+    `confirm` ist die Kennung des Backups. Bestand, Dateien und Journal bleiben bei jedem Fehler wie zuvor. Ausnahme:
+    Dateien, die sich mit dem heutigen Schlüsselbund nicht lesen lassen, können schon durch die aus dem Backup ersetzt sein.
     """
     await recover(place)
     keys = {parse_key(text) for text in revive}
-    manifest = await asyncio.to_thread(verify, path, place.key)
+    manifest = await asyncio.to_thread(verify, path, place.keys)
     _check_schema(manifest)
     if confirm is not None and confirm != manifest["id"]:
         raise BackupError(f"Zur Bestätigung die Kennung des Backups angeben: {manifest['id']}")
@@ -749,6 +790,7 @@ async def restore(place: Place, path: Path, *, confirm: str | None = None, proje
         raise BackupError("--journal-lost gibt es nur für eine vollständige Wiederherstellung. Ist die heutige Datenbank "
                           "aktuell, schreibt `rebuild-journal` das Journal neu")
     state: dict[str, Any] = {"live": live, "staging": staging, "old": old, "exists": exists, "files": [],
+                             "writing": False,
                              "limit": -1 if confirm and not exists else None,  # None: nichts gesperrt
                              "safety": safety_backup and exists, "journalLost": journal_lost}
     _write_state(place, state)
@@ -756,7 +798,9 @@ async def restore(place: Place, path: Path, *, confirm: str | None = None, proje
         if confirm is not None and exists:
             await _lock(place, state)
         await _run(place, path, manifest, report, state, exists, confirm is not None, project, replace, keys,
-                   journal_lost)
+                   journal_lost, other_key)
+    except SealError as error:
+        raise BackupError(str(error)) from None
     except asyncpg.PostgresError as error:
         # ohne Zeileninhalte aus der Datenbankmeldung
         raise BackupError(f"Datenbankfehler ({type(error).__name__}); der bisherige Stand gilt weiter") from None
@@ -768,7 +812,8 @@ async def restore(place: Place, path: Path, *, confirm: str | None = None, proje
 
 
 async def _run(place: Place, path: Path, manifest: dict[str, Any], report: Report, state: dict[str, Any], exists: bool,
-               real: bool, project: UUID | None, replace: bool, revive: set[Key], journal_lost: bool) -> None:
+               real: bool, project: UUID | None, replace: bool, revive: set[Key], journal_lost: bool,
+               other_key: bool) -> None:
     live, staging = state["live"], state["staging"]
     await _load(place, path, manifest, staging)
     async with place.connect(staging) as connection:
@@ -776,6 +821,7 @@ async def _run(place: Place, path: Path, manifest: dict[str, Any], report: Repor
             if current is not None:
                 if await applied_migrations(current) != known_migrations():
                     raise BackupError("Die heutige Datenbank ist nicht auf dem Schema dieser Programmversion; erst migrieren")
+                await _check_key(current, real, project, other_key, report)
                 if real and not journal_lost:
                     await _secure_live(current, place, project)
             marks = await _marks(current) if current is not None else None
@@ -823,7 +869,11 @@ async def _run(place: Place, path: Path, manifest: dict[str, Any], report: Repor
         if not real:
             return
         if exists and state["safety"]:
-            safety, _ = await create(place, reason="before-restore", check=False)
+            try:
+                safety, _ = await create(place, reason="before-restore", check=False)
+            except BackupError as error:
+                raise BackupError(f"Der heutige Stand lässt sich nicht sichern: {error}. Ohne Sicherung fortfahren: "
+                                  "`--no-safety-backup`") from None
             report.safety_backup = safety.name
         elif exists:
             report.warnings.append(f"Ohne Sicherungs-Backup; der bisherige Stand bleibt als Datenbank {state['old']}"
@@ -831,6 +881,7 @@ async def _run(place: Place, path: Path, manifest: dict[str, Any], report: Repor
         files = {name.removeprefix("files/"): f["sha256"] for name, f in manifest["sections"].items()}
         wanted = {r["key"]: files[r["key"]] for r in await connection.fetch(FILES)}
         state["files"] = [k for k in wanted if not (place.storage_root / k).exists()]
+        state["writing"] = True
         _write_state(place, state)
         await _write_files(place, path, manifest["id"], wanted)
         for tenant in await connection.fetch("SELECT tenant_id FROM immo.organizations"):
@@ -852,6 +903,21 @@ async def _run(place: Place, path: Path, manifest: dict[str, Any], report: Repor
 
 
 STALE = "Die heutige Datenbank ist älter als das Löschjournal; nur eine vollständige Wiederherstellung hilft"
+
+
+async def _check_key(current: asyncpg.Connection, real: bool, project: UUID | None, other_key: bool,
+                     report: Report) -> None:
+    """Passt der Schlüsselbund nicht zum heutigen Bestand, ist meist nur eine ältere Kopie am Platz."""
+    try:
+        await current.fetch("SELECT sealed FROM immo.key_check")
+    except SealError:
+        problem = ("Der heutige Bestand gehört zu einem anderen Schlüsselbund. Zuerst dessen aktuelle Kopie "
+                   "suchen; nur mit ihr bleibt er lesbar")
+        if project:
+            raise BackupError(problem + ". Ein einzelnes Projekt lässt sich so nicht wiederherstellen") from None
+        if real and not other_key:
+            raise BackupError(problem + ". Den heutigen Bestand samt Dateien aufgeben: --other-key") from None
+        report.warnings.append(problem)
 
 
 async def _secure_live(current: asyncpg.Connection, place: Place, project: UUID | None) -> None:

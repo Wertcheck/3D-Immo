@@ -106,13 +106,14 @@ class BodyLimit:
 def create_app(settings: Settings) -> FastAPI:
     # Fehlkonfiguration bricht den Start ab
     verifier = TokenVerifier(settings)
-    store = FileStore(settings.storage_root, settings.storage_key, settings.public_url)
+    store = FileStore(settings.storage_root, settings.storage_key, settings.vault, settings.public_url)
     journal = Journal(settings.journal_file, settings.journal_key)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.pool = await create_pool(settings.database_url)
+        app.state.pool = await create_pool(settings.database_url, settings.vault)
         try:
+            await asyncio.to_thread(store.check)
             await check_journal(app.state.pool, journal)
         except BaseException:
             await app.state.pool.close()

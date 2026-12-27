@@ -130,7 +130,7 @@ def test_hint_and_revision_are_stored_together(env: Env) -> None:
     assert env.db.fetch(count, t.building)[0][0] == 0
     done = _apply(env, t, base).json()
     assert env.db.fetch(count, t.building)[0][0] == 1
-    size = env.db.fetch("SELECT sum(octet_length(r.document)) + (SELECT coalesce(sum(octet_length(document)), 0) "
+    size = env.db.fetch("SELECT sum(immo.plain_size(r.document)) + (SELECT coalesce(sum(immo.plain_size(document)), 0) "
                         "FROM immo.conflict_states WHERE building_id = $1 AND seq > $2) FROM immo.revisions r "
                         "WHERE building_id = $1 AND seq > $2", t.building,
                         env.db.fetch("SELECT seq FROM immo.revisions WHERE id = $1", base)[0][0])[0][0]

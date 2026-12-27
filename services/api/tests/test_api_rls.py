@@ -8,7 +8,9 @@ from typing import Any
 
 import asyncpg  # type: ignore[import-untyped]
 import pytest
-from apisupport import Database, Env, Tenant, announce, picture, share_body, with_analysis, with_hint, with_variant
+from apisupport import (
+    VAULT, Database, Env, Tenant, announce, picture, share_body, with_analysis, with_hint, with_variant,
+)
 from immo_api.db import create_pool
 from immo_api.migrate import migrate
 
@@ -152,9 +154,9 @@ def test_definer_functions_are_narrow(env: Env) -> None:
         assert [(str(r["tenant_id"]), r["role"]) for r in rows] == [(a.org, "owner")]
         assert str(await c.fetchval("SELECT immo.locate_analysis($1, $2)", user, x.extra)) == a.org
         assert await c.fetchval("SELECT immo.locate_analysis($1, $2)", b.ids["owner"], x.extra) is None
-        first = await c.fetchval("SELECT immo.resolve_user('i', 's')")
-        assert first == await c.fetchval("SELECT immo.resolve_user('i', 's')")
-        assert first != await c.fetchval("SELECT immo.resolve_user('j', 's')")
+        first = await c.fetchval("SELECT immo.resolve_user('i', $1)", "h1:" + 64 * "0")
+        assert first == await c.fetchval("SELECT immo.resolve_user('i', $1)", "h1:" + 64 * "0")
+        assert first != await c.fetchval("SELECT immo.resolve_user('j', $1)", "h1:" + 64 * "0")
 
     _as_app(env.db, body)
 
@@ -163,15 +165,18 @@ def test_catalog_hardening(env: Env) -> None:
     db = env.db
     tables = db.fetch("SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class c "
                       "WHERE relnamespace = 'immo'::regnamespace AND relkind = 'r'")
-    assert len(tables) == 19 and all(r[1] and r[2] for r in tables)
+    assert len(tables) == 20 and all(r[1] and r[2] for r in tables)
     roles = db.fetch("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname LIKE 'immo\\_%'")
     assert len(roles) == 3 and not any(r[0] or r[1] for r in roles)
     functions = db.fetch(
         "SELECT p.proname, pg_get_userbyid(p.proowner) AS owner, p.prosecdef, p.proconfig, "
         "has_function_privilege('public', p.oid, 'EXECUTE') AS public "
         "FROM pg_proc p WHERE pronamespace = 'immo'::regnamespace")
-    assert len(functions) == 22
+    assert len(functions) == 24
     for f in functions:
+        if f["proname"] == "plain_size":  # reine Rechnung ohne Zugriff auf Tabellen
+            assert not f["prosecdef"] and not f["public"]
+            continue
         assert f["owner"] == "immo_definer" and f["prosecdef"] and not f["public"], f["proname"]
         assert f["proconfig"] == ["search_path=pg_catalog, pg_temp"]
 
@@ -179,7 +184,7 @@ def test_catalog_hardening(env: Env) -> None:
 @pytest.mark.parametrize("user", ["postgres", "immo_owner"])
 def test_app_refuses_privileged_role(env: Env, user: str) -> None:
     async def run() -> None:
-        await create_pool(env.db.url(user))
+        await create_pool(env.db.url(user), VAULT)
 
     with pytest.raises(RuntimeError):
         asyncio.run(run())

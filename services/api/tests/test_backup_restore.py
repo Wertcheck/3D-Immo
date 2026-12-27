@@ -28,8 +28,8 @@ from uuid import UUID, uuid4
 import asyncpg  # type: ignore[import-untyped]
 import pytest
 from apisupport import (
-    Database, Env, Tenant, make_settings, objects, picture, ready_asset, room_operations, share_body, with_analysis,
-    with_hint, with_variant,
+    Database, Env, Tenant, make_settings, objects, passphrase_file, picture, ready_asset, room_operations,
+    share_body, with_analysis, with_hint, with_variant, write_ring,
 )
 from fastapi.testclient import TestClient
 from immo_api.app import create_app
@@ -56,6 +56,7 @@ class World:
     key: Any
     folder: Path
     keys: Path
+    backup_key: bytes
 
     @contextmanager
     def api(self) -> Iterator[Env]:
@@ -67,7 +68,7 @@ class World:
         return {"PATH": os.environ["PATH"], "PYTHONPATH": os.pathsep.join(p for p in sys.path if p),
                 "PYTHONDONTWRITEBYTECODE": "1", "IMMO_ADMIN_DATABASE_URL": self.db.url("postgres"),
                 "IMMO_STORAGE_ROOT": str(self.settings.storage_root), "IMMO_JOURNAL_FILE": str(self.settings.journal_file),
-                "IMMO_JOURNAL_KEY_FILE": str(self.keys / "journal"), "IMMO_BACKUP_KEY_FILE": str(self.keys / "backup"),
+                "IMMO_KEYRING_FILE": str(self.keys / "ring"), "IMMO_KEYRING_PASSPHRASE_FILE": passphrase_file(),
                 "IMMO_BACKUP_DIR": str(self.folder)}
 
     def start(self, *arguments: str, before: str = "") -> subprocess.Popen[str]:
@@ -92,7 +93,7 @@ class World:
         return sorted(self.folder.glob("immo-*.immobak"))
 
     def identity(self, file: Path) -> str:
-        with Reader(file, (self.keys / "backup").read_bytes()) as reader:
+        with Reader(file, self.backup_key) as reader:
             return str(reader.head["id"])
 
     def restore(self, file: Path, *arguments: str, code: int = 0) -> str:
@@ -131,11 +132,9 @@ def world(database: Database, tmp_path: Path) -> Iterator[World]:
     _run(setup())
     settings, key = make_settings(db.url("immo_app"))
     keys = tmp_path / "keys"
-    keys.mkdir()
-    for name, value in (("journal", settings.journal_key), ("backup", secrets.token_bytes(32))):
-        (keys / name).write_bytes(value)
-        (keys / name).chmod(0o600)
-    w = World(db, settings, key, tmp_path / "backups", keys)
+    backup_key = secrets.token_bytes(32)
+    write_ring(keys / "ring", settings, backup_key)
+    w = World(db, settings, key, tmp_path / "backups", keys, backup_key)
     yield w
 
     names = w.databases()
@@ -1208,7 +1207,7 @@ def test_deliberate_revival(world: World) -> None:
 
 def _rewrite(world: World, file: Path, change: Any) -> Path:
     """Backup mit gültiger Verschlüsselung, aber verändertem Manifest."""
-    key = (world.keys / "backup").read_bytes()
+    key = world.backup_key
     target = world.folder / "geaendert.immobak"
     with Reader(file, key) as reader, target.open("wb") as out:
         writer = Writer(out, key, {k: reader.head[k] for k in ("id", "createdAt")})
@@ -1274,7 +1273,7 @@ def test_damaged_files_are_refused(world: World) -> None:
         bad.write_bytes(data)
         out = world.cli("restore", str(bad), "--confirm", identity, code=1)
         assert out.startswith("Fehler: ") and "Traceback" not in out, name
-    (world.keys / "backup").write_bytes(secrets.token_bytes(32))
+    write_ring(world.keys / "ring", world.settings)
     assert "anderen Schlüssel" in world.cli("verify", str(file), code=1)
     assert world.fingerprint() == before
     assert '"result": "failed"' in world.cli("history")
@@ -1782,9 +1781,9 @@ def test_dry_run_keeps_the_connection_limit(world: World) -> None:
 
 
 def test_unsafe_places_are_refused(world: World, tmp_path: Path) -> None:
-    (world.keys / "backup").chmod(0o644)
+    (world.keys / "ring").chmod(0o644)
     assert "chmod 600" in world.cli("list", code=1)
-    (world.keys / "backup").chmod(0o600)
+    (world.keys / "ring").chmod(0o600)
     inside = replace(world, folder=world.settings.storage_root / "backups")
     assert "nicht in der Dateiablage" in inside.cli("list", code=1)
     assert "nie zusammen" in replace(world, folder=world.keys).cli("list", code=1)

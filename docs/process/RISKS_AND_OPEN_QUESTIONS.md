@@ -18,7 +18,7 @@
 | R-12 | GPU-Kosten und Laufzeit je Video zu hoch | hoch | hoch | Keyframe-Grenzen, Kontingente, Messung in P0 | 0 |
 | R-13 | Codec-Patente oder GPL-Build beim Video-Decoding | mittel | mittel | LGPL-Build, juristische Prüfung | 0 |
 | P-01 | Nach einer Backup-Wiederherstellung ist Gelöschtes wieder da, auch widerrufene Freigaben und Rechte; Backup und Dateiablage können auseinanderlaufen | niedrig | hoch | Umgesetzt mit P4-006 ([BACKUP_RESTORE.md](../architecture/BACKUP_RESTORE.md)). Rest: Journal und Schlüssel liegen zunächst auf demselben Rechner, Kopie an zweitem Ort ist Handarbeit. Vor öffentlichem Betrieb: Umfang des Journals und Aufwand sehr vieler Teilungen begrenzen | vor privater Nutzung |
-| P-02 | Betriebsschutz fehlt | hoch | hoch | Anmeldung und Verschlüsselung des Datenträgers vor privater Nutzung (Backup umgesetzt, P4-006); öffentliche Maßnahmen zurückgestellt, nicht erledigt ([Private-First](DEVELOPMENT_ROADMAP.md#private-first-strategie)) | vor privater bzw. öffentlicher Nutzung |
+| P-02 | Betriebsschutz fehlt | hoch | hoch | Anmeldung und Verschlüsselung des Datenträgers vor privater Nutzung (Backup umgesetzt, P4-006; Verschlüsselung der Inhalte umgesetzt, P4-007); öffentliche Maßnahmen zurückgestellt, nicht erledigt ([Private-First](DEVELOPMENT_ROADMAP.md#private-first-strategie)) | vor privater bzw. öffentlicher Nutzung |
 
 W = Wahrscheinlichkeit, A = Auswirkung (Einschätzung, nicht gemessen).
 
@@ -37,7 +37,7 @@ W = Wahrscheinlichkeit, A = Auswirkung (Einschätzung, nicht gemessen).
 | Q-09 | Öffentlicher Identity-Provider: zurückgestellt bis vor öffentlicher Nutzung. Offen: lokale Anmeldung für den privaten Betrieb | Lead, Nutzer | vor privater Nutzung |
 | Q-10 | Kennzeichnungs- und Werberecht (KI-Bilder, Exposés) | Juristische Prüfung | P6 |
 | Q-11 | Object-Storage für Selbstbetrieb und lokale Entwicklung (ohne MinIO) | platform | P1 |
-| Q-13 | Zustimmung zu den vorgeschlagenen ADRs 0001, 0005, 0006, 0007, 0008, 0009, 0011, 0014, 0015, 0016; davon bereits danach umgesetzt: alle ausser 0008 (die Lizenzregel aus 0011 gilt vorläufig bereits) | Mensch | Ende P0 |
+| Q-13 | Zustimmung zu den vorgeschlagenen ADRs 0001, 0005, 0006, 0007, 0008, 0009, 0011, 0014, 0015, 0016, 0017, 0018; davon bereits danach umgesetzt: alle ausser 0008 (die Lizenzregel aus 0011 gilt vorläufig bereits) | Mensch | Ende P0 |
 | Q-14 | Decoder-Build und vorläufige Video-Grenzen (vor dem Benchmark); endgültige Grenzen und H.264/HEVC-Patente | Messung, juristische Prüfung | P0 / P3 |
 | Q-15 | Darstellung von Teilergebnissen und unverbundenen Segmenten im Schema 1.0 | Lead, geometry | P1 |
 | Q-16 | Entschieden: Originale und Vorschau, Viewer-Zugriff, Rollen je Organisation, Quellvideo-Wiedergabe nur Owner. Offen: übrige Vorschlagszeilen der Rechtematrix, wer für Viewer freigibt | Nutzer | P1 |

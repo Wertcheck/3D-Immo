@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from . import keyring
+from .sealing import Vault
 
 _JWKS = re.compile(r"(https://[A-Za-z0-9.-]+|http://(localhost|127\.0\.0\.1))(:\d+)?/[^\s#@]*")
 _ORIGIN = re.compile(r"https://[a-z0-9.-]+(:\d+)?|http://(localhost|127\.0\.0\.1)(:\d+)?")
@@ -25,6 +29,8 @@ class Settings:
     """Löschjournal; muss ausserhalb der Dateiablage und der Datenbank liegen (journal.py)."""
     journal_key: bytes = field(repr=False)
     """Verkettet die Einträge des Löschjournals; mindestens 32 zufällige Byte."""
+    vault: Vault = field(repr=False)
+    """Verschlüsselt Datenbankfelder und Dateien; ohne ihn gibt es keinen Betrieb."""
     public_url: str = ""
     """Vorsatz der Upload-Adressen; leer: relativ zur API."""
     cors_origins: tuple[str, ...] = ()
@@ -119,13 +125,6 @@ class Settings:
             raise ValueError("Lease ist kürzer als eine Analyse")
 
 
-def private_key(name: str) -> bytes:
-    path = Path(os.environ[name])
-    if path.stat().st_mode & 0o077:
-        raise ValueError(f"{name}: Schlüsseldatei darf nur für den Besitzer lesbar sein (chmod 600)")
-    return path.read_bytes()
-
-
 def from_env() -> Settings:
     def items(name: str) -> tuple[str, ...]:
         return tuple(part.strip() for part in os.environ.get(name, "").split(",") if part.strip())
@@ -136,6 +135,12 @@ def from_env() -> Settings:
             raise ValueError(f"{name}: 0 oder 1")
         return value == "1"
 
+    root, ring = Path(os.environ["IMMO_STORAGE_ROOT"]), keyring.from_env()
+    if ring.path.resolve().is_relative_to(root.resolve()):
+        raise ValueError("Schlüsselbund: nicht innerhalb der Dateiablage")
+    if len(ring.data) > 1:
+        logging.getLogger(__name__).warning("Schlüsselwechsel unterbrochen: Ein früherer Datenschlüssel ist noch in "
+                                            "Gebrauch. API beenden und `rotate` erneut ausführen")
     return Settings(
         database_url=os.environ["IMMO_DATABASE_URL"],
         issuer=os.environ["IMMO_OIDC_ISSUER"],
@@ -143,10 +148,11 @@ def from_env() -> Settings:
         public_keys=tuple(Path(f).read_bytes() for f in items("IMMO_OIDC_PUBLIC_KEY_FILES")),
         jwks_url=os.environ.get("IMMO_OIDC_JWKS_URL", ""),
         jwks_bridge_s=float(os.environ.get("IMMO_OIDC_JWKS_BRIDGE_S", "") or 3600),
-        storage_root=Path(os.environ["IMMO_STORAGE_ROOT"]),
-        storage_key=Path(os.environ["IMMO_STORAGE_KEY_FILE"]).read_bytes(),
+        storage_root=root,
+        storage_key=ring.upload,
         journal_file=Path(os.environ["IMMO_JOURNAL_FILE"]),
-        journal_key=private_key("IMMO_JOURNAL_KEY_FILE"),
+        journal_key=ring.journal,
+        vault=ring.vault(),
         public_url=os.environ.get("IMMO_PUBLIC_URL", ""),
         cors_origins=items("IMMO_CORS_ORIGINS"),
         floorplan_proposals=switch("IMMO_FLOORPLAN_PROPOSALS"),

@@ -16,6 +16,7 @@ from fastapi.responses import StreamingResponse
 from .access import Action, User, audit, authorized
 from .deletion import ACTIVE
 from .limits import extend_budget
+from .sealing import SealError
 
 router = APIRouter(prefix="/v1", tags=["export"])
 
@@ -82,7 +83,7 @@ async def _zip(request: Request, user_id: UUID, tenant: UUID) -> AsyncIterator[b
         about = {"format": "immo-export-1",
                  "notIncluded": ["Zugriffsprotokoll, Löschjournal und Idempotenzschlüssel", "nicht geprüfte oder abgewiesene Dateien",
                                  "bei der Prüfung entfernte Bildmetadaten",
-                                 "in missing.json genannte Dateien: verzeichnet, aber nicht im Speicher"]}
+                                 "in missing.json genannte Dateien: verzeichnet, aber nicht im Speicher oder beschädigt"]}
         for name, rows in ({"about.json": about} | lists).items():
             archive.writestr(name, json.dumps(rows, default=str, ensure_ascii=False, indent=1))
         yield sink.take()
@@ -132,7 +133,7 @@ async def _zip(request: Request, user_id: UUID, tenant: UUID) -> AsyncIterator[b
                 pass
             try:
                 _, chunks = await request.app.state.store.read(key)
-            except FileNotFoundError:
+            except (FileNotFoundError, SealError):
                 missing.append(name)
                 continue
             entry = ZipInfo(name)

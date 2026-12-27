@@ -6,7 +6,7 @@ Lokale Entwicklung und CI. Kein Deployment, keine Container.
 
 ## Umgesetzt
 
-- `dev/dev.py`: **nur Entwicklung.** Startet PostgreSQL 16 (nur Unix-Socket), Migrationen, Schlüssel, Token-Aussteller und API auf `127.0.0.1`. Strg-C beendet alles, die Daten bleiben erhalten.
+- `dev/dev.py`: **nur Entwicklung.** Startet PostgreSQL 16 (nur Unix-Socket), Migrationen, Schlüsselbund, Token-Aussteller und API auf `127.0.0.1`. Strg-C beendet alles, die Daten bleiben erhalten.
 - `dev/token_issuer.py`: **nur Entwicklung.** Stellt ohne Anmeldung Tokens für beliebige Personen aus; fest an `127.0.0.1` gebunden, kein Teil des API-Pakets.
 - Backup und Wiederherstellung: `python infra/dev/dev.py backup ...` für die Entwicklungsdaten, sonst `python -m immo_api.backup` (siehe unten).
 - `env.example`: Variablen der API ohne Werte.
@@ -25,9 +25,26 @@ curl -X POST http://127.0.0.1:8090/nur-entwicklung/token -d '{"subject": "anna"}
 
 Die Web-App darf von `http://localhost:5173` zugreifen (`--web-origin`). Daten: `~/.local/share/immo-dev`, als root `/var/tmp/immo-dev`; anders mit `IMMO_DEV_HOME`. PostgreSQL-Binärpfad: `IMMO_PG_BIN`. Grundriss-Vorschläge sind hier an (`IMMO_FLOORPLAN_PROPOSALS=1`), sonst aus. Uploads und Analysen brauchen Linux (Sandbox).
 
+## Verschlüsselung
+
+Datenbankinhalte und Dateien sind verschlüsselt; was nicht, und wogegen es nicht hilft: [ENCRYPTION.md](../docs/architecture/ENCRYPTION.md). Der erste Start legt den Schlüsselbund `keys/keyring.json` an und fragt nach einer Passphrase, jeder weitere fragt danach. **Schlüsselbund, oder Passphrase und Wiederherstellungscode verloren: alles verloren, auch die Backups.** Eine Kopie des Schlüsselbunds gehört an einen zweiten Ort, getrennt von den Backups.
+
+```sh
+K="python infra/dev/dev.py keys"
+$K status [--full]      # was verschlüsselt ist; --full liest und prüft alles
+$K passphrase           # Passphrase ändern, auch mit dem Wiederherstellungscode; gibt einen neuen Code aus
+$K recovery-code        # neuer Wiederherstellungscode, nur am Terminal
+$K rotate               # neuer Datenschlüssel; danach Kopie des Schlüsselbunds erneuern
+$K rotate-backup-key    # neuer Schlüssel für künftige Backups
+python infra/dev/dev.py encrypt                    # Bestand von früher: ansehen, ändert nichts
+python infra/dev/dev.py encrypt --confirm KENNUNG  # umstellen, löscht am Ende den unverschlüsselten
+```
+
+Ohne Terminal kommt die Passphrase aus `IMMO_KEYRING_PASSPHRASE_FILE`.
+
 ## Backup und Wiederherstellung
 
-Verfahren und Grenzen: [BACKUP_RESTORE.md](../docs/architecture/BACKUP_RESTORE.md). `dev.py` legt Schlüssel, Journal und Backup-Verzeichnis selbst an. `--reset` löscht Datenbank und Dateien, aber weder Backups noch Journal oder Schlüssel.
+Verfahren und Grenzen: [BACKUP_RESTORE.md](../docs/architecture/BACKUP_RESTORE.md). `dev.py` legt Schlüsselbund, Journal und Backup-Verzeichnis selbst an. `--reset` löscht Datenbank und Dateien, aber weder Backups noch Journal oder Schlüsselbund.
 
 ```sh
 B="python infra/dev/dev.py backup"
@@ -48,9 +65,9 @@ Automatisch: `dev.py --backup-every 24 --backup-keep 14`, sonst `python -m immo_
 
 Muss nach einem Abbruch von Hand aufgeräumt werden (siehe [BACKUP_RESTORE.md](../docs/architecture/BACKUP_RESTORE.md)), läuft die Entwicklungsdatenbank mit `pg_ctl -D <Datenordner>/pg/data -o "-k <Datenordner>/pg -p 54330 -c listen_addresses=''" -w start` (als Benutzer, dem der Ordner gehört).
 
-**Selbst zu tun:** Journal (`journal/`), Backup- und Journalschlüssel regelmässig an einen zweiten, vom Backup getrennten Ort kopieren. Ohne Backup-Schlüssel ist kein Backup lesbar; ohne aktuelles Journal verweigert die Wiederherstellung.
+**Selbst zu tun:** Journal (`journal/`), Schlüsselbund regelmässig an einen zweiten, vom Backup getrennten Ort kopieren. Ohne Schlüsselbund ist kein Backup lesbar; ohne aktuelles Journal verweigert die Wiederherstellung.
 
-Ausserhalb von `dev.py` braucht das Werkzeug `IMMO_ADMIN_DATABASE_URL` (Administratorrolle, nie für die API) und die übrigen Variablen in `env.example`. Nach der Migration auf 0007 einmal `python -m immo_api.backup adopt-journal`.
+Ausserhalb von `dev.py` braucht das Werkzeug `IMMO_ADMIN_DATABASE_URL` (Administratorrolle, nie für die API) und die übrigen Variablen in `env.example`. Bestände von vor 0007 zuerst mit der vorigen Programmversion migrieren (dort `adopt-journal`), dann [umstellen](../docs/architecture/ENCRYPTION.md#umstellung).
 
 ## Lockdatei
 

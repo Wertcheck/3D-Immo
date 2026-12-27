@@ -37,6 +37,8 @@ python infra/dev/dev.py                      # API, Datenbank, Entwicklungsanmel
 cd apps/web && npm ci && npm run dev         # http://localhost:5173
 ```
 
+Der erste Start fragt nach einer Passphrase: Alle Inhalte sind verschlüsselt, und ohne sie und den Wiederherstellungscode sind sie verloren ([ENCRYPTION.md](docs/architecture/ENCRYPTION.md)). Ein Bestand von früher startet erst nach der dort beschriebenen Umstellung.
+
 Die Entwicklungsanmeldung ist nur für den eigenen Rechner gedacht. Details, auch zu Backup und Wiederherstellung: `infra/README.md`, `apps/web/README.md`.
 
 ## Prüfen

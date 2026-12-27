@@ -1,6 +1,6 @@
 # Backup, Wiederherstellung und Löschjournal
 
-Stand 2026-12-26, für die private Nutzung auf einem Rechner. Bedienung: [infra/README.md](../../infra/README.md#backup-und-wiederherstellung). Umsetzung: `services/api/src/immo_api/{backup,backups,archive,restoring,journal}.py`, Migration `0007_backup.sql`. Prüfstand: `work/items/P4-006-backup-restore/report.md`.
+Stand 2026-12-27, für die private Nutzung auf einem Rechner. Bedienung: [infra/README.md](../../infra/README.md#backup-und-wiederherstellung). Umsetzung: `services/api/src/immo_api/{backup,backups,archive,restoring,journal}.py`, Migration `0007_backup.sql`. Prüfstand: `work/items/P4-006-backup-restore/report.md`.
 
 Grundsatz: **Ausdrücklich Gelöschtes kommt nie unbemerkt zurück.** Eine Wiederherstellung wendet jede Löschung an, die im Journal steht, oder sie bricht ab. Zurückgeholt wird nur, was mit `--revive` genannt ist.
 
@@ -40,6 +40,7 @@ Eine verschlüsselte Datei `immo-<Zeit UTC>-<Kennung>.immobak`.
 - **Einheitlicher Stand:** alle Tabellen in einer nur lesenden Transaktion (`REPEATABLE READ`), während die API weiterläuft. Modelle, Varianten, Verlauf, Löschvermerke und Beziehungen liegen in diesen Tabellen.
 - **Dateien** (Originale und Vorschauen) werden danach gelesen und gegen Grösse und Prüfsumme der Datenbank geprüft. Fehlt eine Datei, ohne dass das Journal ihre Löschung nennt, scheitert das Backup.
 - **Manifest** am Ende: Kennung, Zeit, Migrationen mit Prüfsummen, Spalten und Zeilenzahl je Tabelle, SHA-256 je Abschnitt, Stand des Journals, während des Laufs Gelöschtes.
+- **Inhalt:** Im Backup steht der entschlüsselte Inhalt der Datenbank, geschützt durch die Verschlüsselung des Backups. Es hängt deshalb nicht am Datenschlüssel; auch Backups von vor der [Verschlüsselung des Bestands](ENCRYPTION.md) lassen sich einspielen und werden dabei verschlüsselt.
 - **Verschlüsselung:** AES-256-GCM in Blöcken von 1 MiB, Schlüssel je Datei abgeleitet und an den Dateikopf gebunden. Jede Änderung, Kürzung oder Vertauschung wird erkannt.
 - Geschrieben wird unter vorläufigem Namen, danach **ganz zurückgelesen und geprüft**, erst dann umbenannt. Rechte nur für den Besitzer.
 - **Nicht enthalten:** Dateien von Freigaben (Freigaben enden ohnehin), nicht fertige Uploads, Journaldatei und Schlüssel. Kennung und Zeit im Dateikopf sind lesbar.
@@ -54,7 +55,7 @@ Eine verschlüsselte Datei `immo-<Zeit UTC>-<Kennung>.immobak`.
 6. Prüfen: Fremdschlüssel, jedes Modell und jede Variante lesbar, Kopfrevision vorhanden, nichts Gelöschtes und kein entzogenes Recht mehr da, Dateien passen zur Datenbank.
 7. **Ohne `--confirm` endet es hier** (Trockenlauf). Sonst: Sicherungs-Backup des heutigen Stands, Dateien schreiben, Datenbank in einer Transaktion umbenennen, aufräumen.
 
-Bis zum Umbenennen ist der Bestand unverändert, und bis zum Ende des Aufräumens nimmt die Datenbank keine Verbindung der Anwendung an. `.restore.json` im Backup-Verzeichnis hält den Ablauf fest und ist mit dem Backup-Schlüssel gesichert; nach einem Abbruch räumt `recover` auf oder schliesst ab. Ist die Datei selbst beschädigt oder der Schlüssel gewechselt, hilft nur Handarbeit: Datenbanken `<Name>_restore_…` und `<Name>_before_…` prüfen (gibt es `_before_`, war umgeschaltet), nicht mehr Gebrauchtes löschen, `ALTER DATABASE <Name> CONNECTION LIMIT -1`, dann `.restore.json` entfernen. Verlauf: `history.jsonl` (Zeit, Kennung, Ergebnis, Zahlen, IDs, in Hinweisen Artikel und Material).
+Bis zum Umbenennen ist der Bestand unverändert (nur beschädigte oder mit dem Schlüsselbund unlesbare Dateien können schon ersetzt sein; richtige fasst das Werkzeug nicht an), und bis zum Ende des Aufräumens nimmt die Datenbank keine Verbindung der Anwendung an. `.restore.json` im Backup-Verzeichnis hält den Ablauf fest und ist mit dem Backup-Schlüssel gesichert; nach einem Abbruch räumt `recover` auf oder schliesst ab. Ist die Datei selbst beschädigt oder ein anderer Schlüsselbund im Einsatz, hilft nur Handarbeit: Datenbanken `<Name>_restore_…` und `<Name>_before_…` prüfen (gibt es `_before_`, war umgeschaltet), nicht mehr Gebrauchtes löschen, `ALTER DATABASE <Name> CONNECTION LIMIT -1`, dann `.restore.json` entfernen. Verlauf: `history.jsonl` (Zeit, Kennung, Ergebnis, Zahlen, IDs, in Hinweisen Artikel und Material).
 
 Unabhängig vom Journal vergleicht das Werkzeug Gebäude und Varianten mit dem heutigen Stand und nennt unter "Hinweise" jedes Teil, das heute fehlt und danach wieder da wäre (je Objekt bis zu 50 beim Namen). Die Hinweise des Trockenlaufs vor `--confirm` lesen; sie halten die Ausführung nicht auf. Ohne heutige Datenbank entfällt dieser Vergleich, dann schützt allein das Journal; genannt wird dann, was nach dem Backup gelöscht und wieder zurückgeholt wurde.
 
@@ -66,7 +67,9 @@ Unabhängig vom Journal vergleicht das Werkzeug Gebäude und Varianten mit dem h
 | Löschung lässt sich im alten Stand nicht nachvollziehen (z. B. Teil einer später geteilten Wand) | Abbruch mit Nennung; entscheiden mit `--revive` |
 | Journal fehlt oder ist beschädigt | Abbruch. Ist die heutige Datenbank aktuell: `rebuild-journal`. Sonst gilt mit `--journal-lost` (nur vollständig, nicht mit `--project`), was heutige Datenbank und Backup noch wissen; das übrige kann zurückkommen. Ältere Backups brauchen danach unter Umständen ebenfalls `--journal-lost` |
 | Dateien der Ablage fehlen, Datenbank noch da | `restore … --no-safety-backup`; ein Backup dieses Stands ist nicht mehr möglich |
-| Neuer Rechner, Datenbank und Ablage verloren | unterstützt mit Backup, Backup-Schlüssel, Journal und Journalschlüssel |
+| Dokument oder Datei beschädigt | `restore … --no-safety-backup` ([Beschädigtes](ENCRYPTION.md#beschädigtes)) |
+| Schlüsselbund passt nicht zum heutigen Bestand | Abbruch. Meist liegt nur eine ältere Kopie am Platz: die aktuelle suchen. Ist sie verloren, gibt `restore … --other-key --no-safety-backup` den heutigen Bestand auf und ersetzt seine Dateien; das lässt sich auch nach einem Abbruch nicht zurücknehmen, die Wiederherstellung dann wiederholen. Nicht für ein einzelnes Projekt |
+| Neuer Rechner, Datenbank und Ablage verloren | unterstützt mit Backup, Journal, [Schlüsselbund](ENCRYPTION.md#neuer-rechner) und Passphrase |
 | Einzelnes Gebäude, einzelne Datei oder Variante, nur Datenbank oder nur Dateien | **nicht unterstützt**; Projekt wiederherstellen |
 | In eine andere Organisation oder Installation übernehmen | **nicht unterstützt** |
 
@@ -84,13 +87,13 @@ Unabhängig vom Journal vergleicht das Werkzeug Gebäude und Varianten mit dem h
 - `--revive` einer ganzen Wand holt auch ihre früheren Stücke, `--revive` der Stücke aber nicht die ganze Wand. Eine Wand in derselben Anfrage zu teilen und Stücke davon zu löschen oder Rückfragen zu entscheiden, kann ein älteres Backup unnötig anhalten (mit Nennung; `--revive` löst es).
 - Umfang: Eine gelöschte Etage schreibt einen Eintrag je Teil (höchstens rund 5000). Eine Anfrage, bei der durch Teilen mehr als 2000 Teile entstehen könnten, wird abgelehnt (422). Das Journal hat kein Kontingent und wird nie kleiner; sehr viele Teilungen einer Wand verlangsamen Löschen und Undo im Gebäude. Für private Nutzung unerheblich, vor öffentlichem Betrieb zu begrenzen.
 - Eine gelöschte Quelle kommt auch im Betrieb durch Undo nicht zurück, nur mit `--revive`.
-- Mit `--no-safety-backup` bleibt der bisherige Stand unverschlüsselt als Datenbank `<Name>_before_…` stehen, und Dateien ohne Eintrag bleiben liegen. Beides entfernt der Betreiber.
+- Mit `--no-safety-backup` bleibt der bisherige Stand als Datenbank `<Name>_before_…` stehen, und Dateien ohne Eintrag bleiben liegen. Beides entfernt der Betreiber, auch damit ein Schlüsselwechsel möglich ist.
 - Eigene Einstellungen und Rechte der Datenbank (`ALTER DATABASE … SET`, `GRANT … ON DATABASE`) gehen nicht mit; Verbindungslimit, Tabellenrechte und RLS schon.
-- In `infra/dev` läuft die API unter demselben Benutzer wie das Werkzeug und könnte dessen Schlüssel lesen. Die Trennung wirkt erst mit eigenen Benutzern.
+- API und Werkzeug öffnen denselben Schlüsselbund: Eine kompromittierte API kennt auch den Backup-Schlüssel.
 - Frühere Revisionen im Backup enthalten Gelöschtes weiterhin, wie im laufenden Betrieb. Endgültig entfernt es erst das Löschen des Gebäudes **und** das Ablaufen älterer Backups (`--keep`).
 - Backups selbst werden durch eine Löschung nicht verändert. Bis zum Ablauf ist Gelöschtes mit dem Schlüssel lesbar.
 - Wer Schlüssel, Journal und Datenbank zugleich verändern kann, kann auch das Journal fälschen. Der Schutz gilt gegen Versehen und gegen Zugriff auf nur einen Teil.
 - Ist auch die Datenbank verloren und das Journal nach dem Stand des Backups abgeschnitten, fällt das nicht auf: Es gibt nichts mehr zum Vergleichen. Deshalb eine aktuelle Kopie des Journals aufbewahren.
-- Geht der Backup-Schlüssel verloren, sind alle Backups unlesbar.
+- Geht der Schlüsselbund verloren, oder Passphrase und Wiederherstellungscode, sind alle Backups unlesbar.
 - Gleiche Fehlerquelle: Journal, Backups und Schlüssel liegen zunächst auf demselben Rechner. Kopien an anderem Ort macht der Betreiber; `IMMO_BACKUP_DIR` kann auf ein anderes Laufwerk zeigen.
-- Datenbank und Ablage im laufenden Betrieb sind nicht verschlüsselt (P-02).
+- Datenbank und Ablage sind verschlüsselt, Metadaten nicht: [ENCRYPTION.md](ENCRYPTION.md).

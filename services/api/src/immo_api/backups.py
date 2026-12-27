@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
@@ -26,12 +26,14 @@ import asyncpg  # type: ignore[import-untyped]
 from .archive import BackupError, Writer, authentic_head, verify
 from .journal import Journal, JournalError, head_of, secure
 from .migrate import MIGRATIONS
+from .sealing import Rows, SealError, Vault, attach, opening, sealed_columns
 from .storage import FileStore
 
 SUFFIX = ".immobak"
 APPLICATION = "immo-backup"
 HISTORY = "history.jsonl"
 STATE = ".restore.json"
+SEALED = "0008_sealed.sql"
 #: Dateien einer Freigabe gehören nicht dazu: Freigaben enden mit jeder Wiederherstellung.
 FILES = ("SELECT a.id, a.original_key AS key, a.size, a.sha256 FROM immo.assets a WHERE a.status = 'ready' UNION ALL "
          "SELECT a.id, a.preview_key, a.preview_size, NULL FROM immo.assets a WHERE a.status = 'ready' ORDER BY key")
@@ -47,6 +49,10 @@ class Place:
     journal: Journal
     folder: Path
     key: bytes = field(repr=False)
+    vault: Vault | None = field(repr=False)
+    """None nur für den unverschlüsselten Bestand, der gerade umgestellt wird (encryption.convert)."""
+    older: tuple[bytes, ...] = field(default=(), repr=False)
+    """Frühere Backup-Schlüssel; öffnen ältere Backups, schreiben nichts."""
 
     def __post_init__(self) -> None:
         if len(self.key) < 32:
@@ -55,6 +61,10 @@ class Place:
             raise BackupError("Das Backup-Ziel darf nicht in der Dateiablage liegen")
         if self.journal.path.resolve().is_relative_to(self.folder.resolve()):
             raise BackupError("Das Löschjournal darf nicht im Backup-Ziel liegen")
+
+    @property
+    def keys(self) -> tuple[bytes, ...]:
+        return self.key, *self.older
 
     @property
     def database(self) -> str:
@@ -74,12 +84,21 @@ class Place:
             # Fail closed: Mit einer anderen Rolle fehlten im Backup still die Zeilen, die RLS verbirgt.
             if not await connection.fetchval("SELECT rolsuper FROM pg_roles WHERE rolname = current_user"):
                 raise BackupError("IMMO_ADMIN_DATABASE_URL braucht die Administratorrolle der Datenbank, nie die der API")
+            if self.vault is not None:
+                await attach(connection, self.vault)
             yield connection
+        except SealError as error:
+            raise BackupError(str(error)) from None
         finally:
             await connection.close()
 
     def store(self) -> FileStore:
-        return FileStore(self.storage_root, bytes(32))  # signiert hier nichts
+        if self.vault is None:
+            raise BackupError("In eine unverschlüsselte Ablage wird nichts geschrieben")
+        return FileStore(self.storage_root, bytes(32), self.vault)  # signiert hier nichts
+
+    def files(self) -> Readable:
+        return PlainFiles(self.storage_root) if self.vault is None else self.store()
 
     def log(self, action: str, result: str, **details: Any) -> None:
         """Verlauf aller Vorgänge; nur Kennungen, Zahlen und Gründe."""
@@ -111,6 +130,27 @@ class Place:
             os.close(descriptor)
 
 
+class Readable(Protocol):
+    async def read(self, key: str) -> tuple[int, AsyncIterator[bytes]]: ...
+
+
+class PlainFiles:
+    """Unverschlüsselte Ablage von vor der Umstellung; nur lesbar."""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+
+    async def read(self, key: str) -> tuple[int, AsyncIterator[bytes]]:
+        file = (self._root / key).open("rb")
+
+        async def chunks() -> AsyncIterator[bytes]:
+            with file:
+                while chunk := await asyncio.to_thread(file.read, 256 * 1024):
+                    yield chunk
+
+        return os.fstat(file.fileno()).st_size, chunks()
+
+
 def now() -> datetime:
     return datetime.now(UTC)
 
@@ -132,12 +172,13 @@ async def applied_migrations(connection: asyncpg.Connection) -> dict[str, str]:
 
 
 async def tables(connection: asyncpg.Connection) -> dict[str, list[str]]:
-    """Tabellen mit Spalten; was auf andere verweist, steht nach ihnen."""
+    """Tabellen mit Spalten; was auf andere verweist, steht nach ihnen. Der Prüfwert gehört zu einer Datenbank, nicht zum
+    Inhalt."""
     columns: dict[str, list[str]] = {}
     for row in await connection.fetch(
             "SELECT c.relname, a.attname FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid "
             "WHERE c.relnamespace = 'immo'::regnamespace AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped "
-            "ORDER BY c.relname, a.attnum"):
+            "AND c.relname <> 'key_check' ORDER BY c.relname, a.attnum"):
         columns.setdefault(row["relname"], []).append(row["attname"])
     needs: dict[str, set[str]] = {name: set() for name in columns}
     for row in await connection.fetch(
@@ -174,14 +215,14 @@ async def create(place: Place, *, reason: str = "manual", check: bool = True) ->
             writer.close({**head, "reason": reason, **await _content(place, writer, check)})
             file.flush()
             os.fsync(file.fileno())
-        manifest = verify(part, place.key)  # erst nach dem Zurücklesen gilt es als Backup
+        manifest = verify(part, place.keys)  # erst nach dem Zurücklesen gilt es als Backup
         os.replace(part, path)
         folder = os.open(place.folder, os.O_RDONLY)
         try:
             os.fsync(folder)
         finally:
             os.close(folder)
-    except JournalError as error:
+    except (JournalError, SealError) as error:
         raise BackupError(str(error)) from None
     except asyncpg.PostgresError as error:
         raise BackupError(f"Datenbankfehler beim Backup ({type(error).__name__})") from None
@@ -195,7 +236,10 @@ async def create(place: Place, *, reason: str = "manual", check: bool = True) ->
 async def _content(place: Place, writer: Writer, check: bool) -> dict[str, Any]:
     async with place.connect() as connection, place.connect() as current:
         schema = await applied_migrations(connection)
-        if schema != known_migrations():
+        expected = known_migrations()
+        if place.vault is None:
+            expected = {name: digest for name, digest in expected.items() if name < SEALED}
+        if schema != expected:
             raise BackupError("Datenbank und Programmversion passen nicht zusammen; zuerst migrieren")
         if check:
             await asyncio.to_thread(place.journal.read)  # ein Backup ohne unversehrtes Journal wiegt in Sicherheit
@@ -204,19 +248,32 @@ async def _content(place: Place, writer: Writer, check: bool) -> dict[str, Any]:
         rows: dict[str, int] = {}
         async with connection.transaction(isolation="repeatable_read", readonly=True):
             columns = await tables(connection)
+            sealed = await sealed_columns(connection)
             seq, entry = await head_of(connection)
             for name, names in columns.items():
                 writer.begin(f"tables/{name}")
+                # im Backup steht der Text; es ist selbst verschlüsselt und hängt so nicht am Datenschlüssel
+                rows_out = opening(place.vault, names, sealed.get(name, [])) if place.vault else None
+                failure: list[Exception] = []
 
-                async def output(chunk: bytes) -> None:
-                    writer.data(chunk)
+                async def output(chunk: bytes, rows_out: Rows | None = rows_out, failure: list[Exception] = failure) -> None:
+                    if failure:  # eine Ausnahme von hier liesse asyncpg hängen; der Rest der Tabelle läuft ins Leere
+                        return
+                    try:
+                        writer.data(rows_out.feed(chunk) if rows_out else chunk)
+                    except Exception as error:
+                        failure.append(error)
 
                 status = await connection.copy_from_query(
                     f"SELECT {', '.join(map(quoted, names))} FROM immo.{quoted(name)}", output=output, format="text")
+                if failure:
+                    raise failure[0]
+                if rows_out:
+                    rows_out.end()
                 rows[name] = int(status.split()[-1])
                 writer.end()
             files = await connection.fetch(FILES)
-        store, deleted = place.store(), []
+        store, deleted = place.files(), []
         for item in files:
             try:
                 _, chunks = await store.read(item["key"])
@@ -226,9 +283,14 @@ async def _content(place: Place, writer: Writer, check: bool) -> dict[str, Any]:
                                       "aus einem Backup `restore … --no-safety-backup`") from None
                 deleted.append(item["key"])
                 continue
+            except SealError as error:
+                raise BackupError(f"{error}: Asset {item['id']}") from None
             writer.begin(f"files/{item['key']}")
-            async for chunk in chunks:
-                writer.data(chunk)
+            try:
+                async for chunk in chunks:
+                    writer.data(chunk)
+            except SealError as error:
+                raise BackupError(f"{error}: Asset {item['id']}") from None
             written = writer.end()
             if written["size"] != item["size"] or item["sha256"] not in (None, written["sha256"]):
                 raise BackupError(f"Datei in der Ablage ist beschädigt: Asset {item['id']}")
@@ -244,7 +306,7 @@ def listing(place: Place) -> list[tuple[Path, dict[str, Any] | None]]:
     out: list[tuple[Path, dict[str, Any] | None]] = []
     for path in sorted(place.folder.glob(f"immo-*{SUFFIX}")):
         try:
-            out.append((path, authentic_head(path, place.key)))
+            out.append((path, authentic_head(path, place.keys)))
         except (BackupError, OSError):
             out.append((path, None))
     # nach Zeit, nicht nach Dateiname: der ist nur auf die Sekunde genau

@@ -15,7 +15,7 @@ from uuid import uuid4
 
 import asyncpg  # type: ignore[import-untyped]
 import pytest
-from apisupport import Env, add_level, announce, environment, hang, join, picture
+from apisupport import VAULT, Env, add_level, announce, environment, hang, join, picture
 from fastapi.testclient import TestClient
 from immo_api import modeling
 from immo_api.app import create_app
@@ -118,7 +118,7 @@ def test_byte_quota(env: Env) -> None:
     t = env.tenant()
     owner = t.users["owner"]
     used = env.db.fetch("SELECT bytes FROM immo.buildings WHERE id = $1", t.building)[0][0]
-    stored = env.db.fetch("SELECT sum(octet_length(document)) FROM immo.revisions WHERE building_id = $1",
+    stored = env.db.fetch("SELECT sum(immo.plain_size(document)) FROM immo.revisions WHERE building_id = $1",
                           t.building)[0][0]
     assert used == stored > 0
     with limited(env, max_bytes_per_organization=used + 2000) as small:
@@ -271,7 +271,7 @@ def test_app_refuses_member_of_definer(env: Env) -> None:
         env.db.fetch("GRANT immo_definer TO probe WITH INHERIT FALSE")
 
         async def run() -> None:
-            await create_pool(env.db.url("probe"))
+            await create_pool(env.db.url("probe"), VAULT)
 
         with pytest.raises(RuntimeError):
             asyncio.run(run())

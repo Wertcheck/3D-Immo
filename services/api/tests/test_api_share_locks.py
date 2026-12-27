@@ -25,13 +25,13 @@ def _organizations(env: Env, count: int, ended: int) -> list[str]:
     prefix = uuid4().hex[:20]
     env.db.fetch(
         "WITH n AS (SELECT gen_random_uuid() AS id, i FROM generate_series(1, $2::int) i), "
-        "o AS (INSERT INTO immo.organizations (tenant_id, name, created_by) SELECT id, $3, $1 FROM n RETURNING 1), "
-        "p AS (INSERT INTO immo.projects (id, tenant_id, name) SELECT id, id, 'x' FROM n RETURNING 1), "
+        "o AS (INSERT INTO immo.organizations (tenant_id, name, created_by) SELECT id, $5, $1 FROM n RETURNING 1), "
+        "p AS (INSERT INTO immo.projects (id, tenant_id, name) SELECT id, id, $5 FROM n RETURNING 1), "
         "s AS (INSERT INTO immo.shares (id, tenant_id, project_id, name, token_hash, expires_at, created_by) "
-        "  SELECT id, id, id, 'x', $3 || i, now() + interval '5 days', $1 FROM n RETURNING 1) "
+        "  SELECT id, id, id, $5, $3 || i, now() + interval '5 days', $1 FROM n RETURNING 1) "
         "INSERT INTO immo.share_ends (tenant_id, share_id) SELECT id, id FROM n WHERE i <= $4::int",
-        user, count, prefix, ended)
-    return [str(r[0]) for r in env.db.fetch("SELECT tenant_id FROM immo.organizations WHERE name = $1", prefix)]
+        user, count, prefix, ended, "x")
+    return [str(r[0]) for r in env.db.fetch("SELECT tenant_id FROM immo.shares WHERE starts_with(token_hash, $1)", prefix)]
 
 
 def _forget(env: Env, tenants: list[str]) -> None:

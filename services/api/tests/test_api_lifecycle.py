@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 import asyncpg  # type: ignore[import-untyped]
 from apisupport import Env, Tenant, add_level, announce, objects, picture, ready_asset, send, share_body
-from apisupport import with_analysis, with_hint, with_variant
+from apisupport import PLAIN, stored, with_analysis, with_hint, with_variant
 from immo_api import modeling
 from immo_api.deletion import sweep
 from immo_api.migrate import MIGRATIONS, migrate
@@ -287,7 +287,7 @@ def test_export_contains_everything_of_the_tenant_and_nothing_else(env: Env) -> 
         for part in ("original", "preview"):
             name = f"assets/{r['id']}/{part}.png"
             expected.add(name)
-            assert files[name] == (env.settings.storage_root / r[f"{part}_key"]).read_bytes()
+            assert files[name] == stored(env, r[f"{part}_key"])
     for r in env.db.fetch("SELECT id, document FROM immo.variants WHERE tenant_id = $1", t.org):
         expected.add(f"variants/{r['id']}.json")
         assert files[f"variants/{r['id']}.json"].decode() == r["document"]
@@ -302,7 +302,7 @@ def test_export_contains_everything_of_the_tenant_and_nothing_else(env: Env) -> 
     for r in env.db.fetch("SELECT id, kind, object_key FROM immo.share_items WHERE tenant_id = $1", t.org):
         name = f"shares/{r['id']}.{r['kind'][-3:]}"
         expected.add(name)
-        assert files[name] == (env.settings.storage_root / r["object_key"]).read_bytes()
+        assert files[name] == stored(env, r["object_key"])
     assert set(files) == expected and len(expected) == 23 and json.loads(files["missing.json"]) == []
     assert {m["user_id"] for m in json.loads(files["members.json"])} == set(t.ids.values())
     assert [p["id"] for p in json.loads(files["projects.json"])] == [t.project]
@@ -372,7 +372,7 @@ def test_migration_0002_on_filled_database(env: Env, tmp_path: Any) -> None:
             for seq, r in enumerate(history.revisions):
                 await super_.execute("INSERT INTO immo.revisions VALUES ($1,$2,$3,$4,$5,$6,$7)", tenant, building,
                                      seq, r.id, r.parent_id, r.model_dump_json(by_alias=True), user)
-            assert await migrate(owner) == ["0002_platform.sql", "0003_design_shares.sql", "0004_analyses.sql",
+            assert await migrate(owner, only=PLAIN) == ["0002_platform.sql", "0003_design_shares.sql", "0004_analyses.sql",
                                             "0005_history.sql", "0006_hints.sql", "0007_backup.sql"]
             size = sum(len(r.model_dump_json(by_alias=True).encode()) for r in history.revisions)
             conflicts = await super_.fetch("SELECT DISTINCT ON (id) id, status, document FROM immo.conflict_states "

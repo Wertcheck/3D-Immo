@@ -173,8 +173,10 @@ async def _main() -> None:
     settings = from_env()
     if not settings.floorplan_proposals:
         raise SystemExit("IMMO_FLOORPLAN_PROPOSALS ist aus")
-    state = SimpleNamespace(settings=settings, pool=await create_pool(settings.database_url),
-                            store=FileStore(settings.storage_root, settings.storage_key), analysis_wake=asyncio.Event())
+    state = SimpleNamespace(settings=settings, pool=await create_pool(settings.database_url, settings.vault),
+                            store=FileStore(settings.storage_root, settings.storage_key, settings.vault),
+                            analysis_wake=asyncio.Event())
+    state.store.check()
     await asyncio.gather(*(run_forever(state) for _ in range(max(1, settings.analysis_workers))))
 
 

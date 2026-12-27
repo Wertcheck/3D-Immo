@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -103,8 +103,9 @@ def read_head(file: BinaryIO) -> tuple[dict[str, Any], bytes]:
 
 
 class Reader:
-    def __init__(self, path: Path, key: bytes, identity: str | None = None) -> None:
-        """`identity`: Kennung des bereits geprüften Backups; ein ausgetauschtes wird abgewiesen."""
+    def __init__(self, path: Path, key: bytes | Sequence[bytes], identity: str | None = None) -> None:
+        """`key`: einer oder mehrere, von denen einer passt. `identity`: Kennung des bereits geprüften Backups; ein
+        ausgetauschtes wird abgewiesen."""
         try:
             self._file: BinaryIO = path.open("rb")
         except OSError as error:
@@ -113,12 +114,27 @@ class Reader:
             self.head, raw = read_head(self._file)
             if identity not in (None, self.head["id"]):
                 raise BackupError("Die Backup-Datei wurde während des Vorgangs ausgetauscht")
-            self._cipher = _cipher(key, bytes.fromhex(self.head["salt"]), raw)
+            keys, salt = [key] if isinstance(key, bytes) else key, bytes.fromhex(self.head["salt"])
+            self._cipher = self._fitting([_cipher(k, salt, raw) for k in keys])
         except BaseException:
             self._file.close()
             raise
         self._plain = self._blocks()
         self._buffer = b""
+
+    def _fitting(self, ciphers: list[AESGCM]) -> AESGCM:
+        """Nach einem Wechsel des Backup-Schlüssels öffnet der frühere die älteren Backups."""
+        if len(ciphers) > 1:
+            start = self._file.tell()
+            block, more = self._file.read(_BLOCK + _TAG), self._file.read(1)
+            self._file.seek(start)
+            for cipher in ciphers:
+                try:
+                    cipher.decrypt(_nonce(0, not more), block, None)
+                    return cipher
+                except (InvalidTag, ValueError):
+                    continue
+        return ciphers[0]
 
     def __enter__(self) -> Reader:
         return self
@@ -168,14 +184,14 @@ class Reader:
             yield self._take(length)
 
 
-def authentic_head(path: Path, key: bytes) -> dict[str, Any]:
+def authentic_head(path: Path, key: bytes | Sequence[bytes]) -> dict[str, Any]:
     """Kopf eines mit diesem Schlüssel erstellten Backups; entschlüsselt dafür nur den ersten Block."""
     with Reader(path, key) as reader:
         next(reader._plain)
         return reader.head
 
 
-def verify(path: Path, key: bytes) -> dict[str, Any]:
+def verify(path: Path, key: bytes | Sequence[bytes]) -> dict[str, Any]:
     """Liest die ganze Datei, vergleicht jede Prüfsumme mit dem Manifest und liefert es."""
     found: dict[str, dict[str, Any]] = {}
     manifest: dict[str, Any] | None = None

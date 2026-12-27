@@ -16,9 +16,13 @@ from typing import Any
 
 import immo_floorplan
 import pytest
-from apisupport import Env, Tenant, hang, join, pdf_plan, picture, plan_analysis, plan_png, ready_asset, with_analysis
+from apisupport import (
+    Env, Tenant, hang, join, passphrase_file, pdf_plan, picture, plan_analysis, plan_png, ready_asset, with_analysis,
+    write_ring,
+)
 from immo_api import jobs, modeling, proposing, worker
 from immo_api.config import from_env
+from immo_api.keyring import KeyringError
 from immo_api.problems import Problem
 from immo_floorplan import Analysis
 from immo_model.history import Revision
@@ -614,8 +618,8 @@ def test_event_while_applying(env: Env, monkeypatch: pytest.MonkeyPatch, event: 
 
 def test_too_many_conflicts_are_refused_before_loading(env: Env) -> None:
     t = with_analysis(env, env.tenant())
-    env.db.fetch("INSERT INTO immo.conflict_states SELECT $1, $2, 'c' || n, 0, 'open', NULL, repeat('x', 1000000) "
-                 "FROM generate_series(1, 11) n", t.org, t.building)
+    env.db.fetch("INSERT INTO immo.conflict_states SELECT $1, $2, 'c' || n, 0, 'open', NULL, $3 "
+                 "FROM generate_series(1, 11) n", t.org, t.building, "x" * 1_000_000)
     response = _apply(env, t, t.revision)
     assert response.status_code == 422 and response.json()["detail"] == "Zu viele Konflikte in diesem Gebäude"
 
@@ -634,15 +638,15 @@ def test_switched_off(env: Env) -> None:
 
 
 def test_switch_is_off_by_default_and_strict(env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "key").write_bytes(b"x" * 32)
-    for name, value in {"DATABASE_URL": "x", "OIDC_ISSUER": "x", "OIDC_AUDIENCE": "x", "STORAGE_ROOT": str(tmp_path),
-                        "STORAGE_KEY_FILE": str(tmp_path / "key")}.items():
+    write_ring(tmp_path / "ring", env.settings)
+    for name, value in {"DATABASE_URL": "x", "OIDC_ISSUER": "x", "OIDC_AUDIENCE": "x",
+                        "STORAGE_ROOT": str(tmp_path / "objects"), "JOURNAL_FILE": str(tmp_path / "journal.jsonl"),
+                        "KEYRING_FILE": str(tmp_path / "ring"), "KEYRING_PASSPHRASE_FILE": passphrase_file()}.items():
         monkeypatch.setenv(f"IMMO_{name}", value)
-    monkeypatch.setenv("IMMO_JOURNAL_FILE", str(tmp_path.parent / "journal.jsonl"))
-    monkeypatch.setenv("IMMO_JOURNAL_KEY_FILE", str(tmp_path / "key"))
-    with pytest.raises(ValueError, match="chmod 600"):
+    (tmp_path / "ring").chmod(0o644)
+    with pytest.raises(KeyringError, match="chmod 600"):
         from_env()
-    (tmp_path / "key").chmod(0o600)
+    (tmp_path / "ring").chmod(0o600)
     monkeypatch.delenv("IMMO_FLOORPLAN_PROPOSALS", raising=False)
     assert from_env().floorplan_proposals is False
     monkeypatch.setenv("IMMO_FLOORPLAN_PROPOSALS", "1")
@@ -708,14 +712,12 @@ def test_child_gets_no_secrets_and_no_files(tmp_path: Path, monkeypatch: pytest.
 def test_runner_as_its_own_process(env: Env, tmp_path: Path) -> None:
     t = env.tenant()
     row = _request(env, t)
-    (tmp_path / "key").write_bytes(env.settings.storage_key)
-    (tmp_path / "journal").write_bytes(env.settings.journal_key)
-    (tmp_path / "journal").chmod(0o600)
+    write_ring(tmp_path / "ring", env.settings)
     child = subprocess.Popen([sys.executable, "-B", "-m", "immo_api.jobs"], env={
         "PATH": os.environ["PATH"], "PYTHONPATH": os.pathsep.join(p for p in sys.path if p),
         "IMMO_DATABASE_URL": env.settings.database_url, "IMMO_OIDC_ISSUER": "x", "IMMO_OIDC_AUDIENCE": "x",
-        "IMMO_STORAGE_ROOT": str(env.settings.storage_root), "IMMO_STORAGE_KEY_FILE": str(tmp_path / "key"),
-        "IMMO_JOURNAL_FILE": str(env.settings.journal_file), "IMMO_JOURNAL_KEY_FILE": str(tmp_path / "journal"),
+        "IMMO_STORAGE_ROOT": str(env.settings.storage_root), "IMMO_JOURNAL_FILE": str(env.settings.journal_file),
+        "IMMO_KEYRING_FILE": str(tmp_path / "ring"), "IMMO_KEYRING_PASSPHRASE_FILE": passphrase_file(),
         "IMMO_FLOORPLAN_PROPOSALS": "1", "IMMO_ANALYSIS_WORKERS": "0"})
     try:
         deadline = time.monotonic() + 30

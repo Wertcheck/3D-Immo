@@ -209,8 +209,8 @@ async def reserve_bytes(connection: asyncpg.Connection, tenant_id: UUID, added: 
     used = await connection.fetchval(
         "SELECT (SELECT coalesce(sum(bytes), 0) FROM immo.buildings WHERE tenant_id = $1) "
         "+ (SELECT coalesce(sum(size + preview_size), 0) FROM immo.assets WHERE tenant_id = $1) "
-        "+ (SELECT coalesce(sum(bytes + octet_length(document)), 0) FROM immo.variants WHERE tenant_id = $1) "
+        "+ (SELECT coalesce(sum(bytes + immo.plain_size(document)), 0) FROM immo.variants WHERE tenant_id = $1) "
         "+ (SELECT coalesce(sum(size), 0) FROM immo.share_items WHERE tenant_id = $1) "
-        "+ (SELECT coalesce(sum(octet_length(result)), 0) FROM immo.analyses WHERE tenant_id = $1)", tenant_id)
+        "+ (SELECT coalesce(sum(immo.plain_size(result)), 0) FROM immo.analyses WHERE tenant_id = $1)", tenant_id)
     if used + added > limit:
         raise Problem(403, "Speicherkontingent erreicht")

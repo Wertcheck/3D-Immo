@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 import asyncpg  # type: ignore[import-untyped]
 import pytest
-from apisupport import Env, Tenant, join, objects, ready_asset, room_operations, share_body, with_variant
+from apisupport import VAULT, Env, Tenant, join, objects, ready_asset, room_operations, share_body, with_variant
 from immo_api import deletion, shares
 from test_api_design import FLOOR, SOFA, glb_json
 from test_api_limits import limited
@@ -231,18 +231,21 @@ def _maximum(env: Env, t: Tenant, count: int) -> list[str]:
     """`count` Freigaben des Editors mit je 10 Dateien, direkt geschrieben."""
     env.db.fetch(
         "INSERT INTO immo.shares (tenant_id, project_id, name, token_hash, expires_at, created_by) "
-        "SELECT $1::uuid, $2, 'x', encode(sha256(convert_to($4::text || n, 'UTF8')), 'hex'), "
+        "SELECT $1::uuid, $2, $6, encode(sha256(convert_to($4::text || n, 'UTF8')), 'hex'), "
         "now() + interval '5 days', $3 FROM generate_series(1, $5::int) n",
-        t.org, t.project, t.ids["editor"], t.org, count)
+        t.org, t.project, t.ids["editor"], t.org, count, "x")
     env.db.fetch(
         "INSERT INTO immo.share_items (tenant_id, share_id, position, kind, title, building_id, "
-        "building_revision_id, object_key, size) SELECT s.tenant_id, s.id, n, 'plan_svg', 't', $2, 'r', "
+        "building_revision_id, object_key, size) SELECT s.tenant_id, s.id, n, 'plan_svg', $3, $2, 'r', "
         "s.tenant_id || '/shared/' || md5(s.id::text || n) || md5(n || s.id::text), 1 "
-        "FROM immo.shares s, generate_series(1, 10) n WHERE s.tenant_id = $1", t.org, t.building)
+        "FROM immo.shares s, generate_series(1, 10) n WHERE s.tenant_id = $1", t.org, t.building, "t")
     for row in env.db.fetch("SELECT object_key FROM immo.share_items WHERE tenant_id = $1", t.org):
         path = env.settings.storage_root / row["object_key"]
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"x")
+        with path.open("wb") as file:
+            sealed = VAULT.file_writer(row["object_key"], file)
+            sealed.write(b"x")
+            sealed.close()
     return [f"{t.org}{n}" for n in range(1, count + 1)]
 
 

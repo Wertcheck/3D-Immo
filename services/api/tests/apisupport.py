@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
 import hashlib
 import io
 import os
@@ -23,7 +24,10 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from immo_api import keyring
 from immo_api.config import Settings
+from immo_api.migrate import MIGRATIONS
+from immo_api.sealing import Vault, attach
 from immo_floorplan import analyze_image
 from immo_floorplan.analysis import VERSION
 from PIL import Image, ImageDraw
@@ -31,6 +35,35 @@ from PIL import Image, ImageDraw
 PG_PORT = 54329
 ISSUER = "https://idp.test.invalid"
 AUDIENCE = "immo-api"
+#: Datenschlüssel und Personenschlüssel aller Testdatenbanken; so können Tests Inhalte lesen und anlegen
+DATA_KEY, PERSON_KEY = secrets.token_bytes(32), secrets.token_bytes(32)
+VAULT = Vault([DATA_KEY], PERSON_KEY)
+#: Migrationen vor der Verschlüsselung (0008)
+PLAIN = [p.name for p in sorted(MIGRATIONS.glob("000[1-7]*.sql"))]
+PASSPHRASE = "nur für tests geheim"
+
+
+def write_ring(path: Path, settings: Settings, backup: bytes | None = None) -> None:
+    """Schlüsselbund mit den Schlüsseln dieser Einstellungen."""
+    master = secrets.token_bytes(32)
+    path.parent.mkdir(exist_ok=True)
+    path.unlink(missing_ok=True)
+    keyring.Keyring(path, [DATA_KEY], [backup or secrets.token_bytes(32)], settings.journal_key, settings.storage_key,
+                    PERSON_KEY, master, [_slot(master)]).save()
+
+
+def _slot(master: bytes) -> dict[str, str]:
+    return keyring._slot("passphrase", PASSPHRASE, master)
+
+
+@cache
+def passphrase_file() -> str:
+    """Auf einem anderen Dateisystem als der Schlüsselbund, wie verlangt."""
+    descriptor, name = tempfile.mkstemp(prefix="immo-test-", dir="/dev/shm")
+    with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+        file.write(PASSPHRASE + "\n")
+    atexit.register(os.unlink, name)
+    return name
 
 
 def public_pem(key: Any) -> bytes:
@@ -48,7 +81,7 @@ def make_settings(url: str) -> tuple[Settings, rsa.RSAPrivateKey]:
     return Settings(database_url=url, issuer=ISSUER, audience=AUDIENCE, public_keys=(public_pem(key),),
                     storage_root=Path(tempfile.mkdtemp(prefix="immo-store-")), storage_key=secrets.token_bytes(32),
                     journal_file=Path(tempfile.mkdtemp(prefix="immo-journal-")) / "deletions.jsonl",
-                    journal_key=secrets.token_bytes(32),
+                    journal_key=secrets.token_bytes(32), vault=VAULT,
                     requests_per_minute=100_000, user_concurrency=16, max_organizations_per_user=1000,
                     # ohne eigenen Runner: Tests rufen `run_next` auf oder starten eine eigene App
                     floorplan_proposals=True, analysis_workers=0, analysis_poll_s=0.2), key
@@ -68,6 +101,7 @@ class Database:
     def fetch(self, sql: str, *args: Any, user: str = "postgres") -> list[Any]:
         async def run() -> list[Any]:
             connection = await asyncpg.connect(**self.params(user))
+            await attach(connection, VAULT)
             try:
                 rows: list[Any] = await connection.fetch(sql, *args)
                 return rows
@@ -213,6 +247,12 @@ def ready_asset(env: Env, t: Tenant, data: bytes | None = None, content_type: st
 
 def objects(env: Env, tenant: str = "") -> list[Path]:
     return [p for p in (env.settings.storage_root / tenant).rglob("*") if p.is_file()]
+
+
+def stored(env: Env, key: str) -> bytes:
+    """Entschlüsselter Inhalt einer Datei der Ablage."""
+    with (env.settings.storage_root / key).open("rb") as file:
+        return b"".join(VAULT.read_file(key, file))
 
 
 def hang(*_: Any) -> None:

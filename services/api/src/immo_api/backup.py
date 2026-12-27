@@ -1,6 +1,6 @@
 """Backup und Wiederherstellung auf der Kommandozeile: `python -m immo_api.backup --help`.
 
-Läuft neben der API, nie in ihr: Die API besitzt weder den Backup-Schlüssel noch die nötige Datenbankrolle.
+Läuft neben der API, nie in ihr: Die API besitzt die nötige Datenbankrolle nicht.
 """
 
 from __future__ import annotations
@@ -17,31 +17,24 @@ from uuid import UUID
 
 import asyncpg  # type: ignore[import-untyped]
 
+from . import keyring
 from .archive import BackupError, verify
 from .backups import HISTORY, STATE, Place, create, listing, now, prune
 from .journal import Journal, JournalError, adopt, head_of, rebuild
 from .restoring import Report, alone, recover, restore
+from .sealing import SealError
 
 
-def place_from_env() -> Place:
-    def key(name: str) -> bytes:
-        path = Path(os.environ[name])
-        if path.stat().st_mode & 0o077:
-            raise BackupError(f"{name}: Schlüsseldatei darf nur für den Besitzer lesbar sein (chmod 600)")
-        return path.read_bytes()
-
+def place_with(ring: keyring.Keyring) -> Place:
     try:
-        folder = Path(os.environ["IMMO_BACKUP_DIR"])
-        for name in ("IMMO_BACKUP_KEY_FILE", "IMMO_JOURNAL_KEY_FILE"):
-            if Path(os.environ[name]).resolve().is_relative_to(folder.resolve()):
-                raise BackupError(f"{name}: Schlüssel nie zusammen mit den Backups aufbewahren")
-        return Place(admin_url=os.environ["IMMO_ADMIN_DATABASE_URL"], storage_root=Path(os.environ["IMMO_STORAGE_ROOT"]),
-                     journal=Journal(Path(os.environ["IMMO_JOURNAL_FILE"]), key("IMMO_JOURNAL_KEY_FILE")),
-                     folder=folder, key=key("IMMO_BACKUP_KEY_FILE"))
+        folder, root = Path(os.environ["IMMO_BACKUP_DIR"]), Path(os.environ["IMMO_STORAGE_ROOT"])
+        if any(ring.path.resolve().is_relative_to(p.resolve()) for p in (folder, root)):
+            raise BackupError("Schlüsselbund nie zusammen mit Backups oder Dateiablage aufbewahren")
+        return Place(admin_url=os.environ["IMMO_ADMIN_DATABASE_URL"], storage_root=root,
+                     journal=Journal(Path(os.environ["IMMO_JOURNAL_FILE"]), ring.journal),
+                     folder=folder, key=ring.backup[0], older=tuple(ring.backup[1:]), vault=ring.vault())
     except KeyError as error:
         raise BackupError(f"Umgebungsvariable fehlt: {error.args[0]}") from None
-    except OSError as error:
-        raise BackupError(f"Schlüsseldatei nicht lesbar: {error.strerror}") from None
 
 
 def _find(place: Place, name: str) -> Path:
@@ -89,11 +82,12 @@ async def _create(place: Place, reason: str, keep: int | None) -> None:
 async def _restore(place: Place, options: argparse.Namespace) -> None:
     path, real = _find(place, options.file), options.confirm is not None
     asked: dict[str, Any] = {"file": path.name, "project": options.project, "revive": options.revive,
-                             "journalLost": options.journal_lost}
+                             "journalLost": options.journal_lost, "otherKey": options.other_key}
     action = "restore" if real else "restore-check"
     try:
         report = await restore(place, path, confirm=options.confirm, project=options.project, replace=options.replace,
                                revive=options.revive, journal_lost=options.journal_lost,
+                               other_key=options.other_key,
                                safety_backup=not options.no_safety_backup)
     except BackupError as error:
         place.log(action, "failed", reason=str(error), **asked)
@@ -128,15 +122,25 @@ def _due(place: Place, hours: float) -> bool:
     return now() - newest >= timedelta(hours=hours)
 
 
-def _watch(place: Place, hours: float, keep: int | None) -> None:
+def _watch(ring: keyring.Keyring, hours: float, keep: int | None) -> None:
     """Automatisches Backup; ein Fehlschlag steht im Verlauf und wird nach spätestens 15 Minuten wiederholt."""
+    place, wait = place_with(ring), 60.0
     while True:
-        wait = 60.0
         try:
+            if ring.changed():  # sonst entstünden nach einem Wechsel weiter Backups mit dem früheren Schlüssel
+                try:
+                    ring = ring.reopened()
+                except keyring.KeyringError as error:
+                    place.log("create", "failed", reason=f"Automatisches Backup: {error}")
+                    raise
+                place = place_with(ring)
             if _due(place, hours):
                 with place.exclusive():
+                    if ring.changed():  # erst unter der Sperre ausgeschlossen
+                        continue
                     asyncio.run(_create(place, "automatic", keep))
-        except (BackupError, JournalError, asyncpg.PostgresError, OSError) as error:
+            wait = 60.0
+        except (BackupError, JournalError, keyring.KeyringError, asyncpg.PostgresError, OSError) as error:
             print(f"Automatisches Backup fehlgeschlagen: {error}", file=sys.stderr, flush=True)
             wait = 900.0
         time.sleep(wait)
@@ -146,7 +150,7 @@ async def _rebuild(place: Place, confirmed: bool) -> None:
     newest = None
     for path, head in reversed(listing(place)):
         if head:
-            manifest = await asyncio.to_thread(verify, path, place.key)
+            manifest = await asyncio.to_thread(verify, path, place.keys)
             if manifest["reason"] != "before-restore":  # die sichern auch einen veralteten Stand
                 newest = UUID(manifest["journal"]["entry"]) if manifest["journal"]["entry"] else None
                 break
@@ -187,12 +191,15 @@ def main(arguments: list[str] | None = None) -> None:
                       help="diese Löschung ausdrücklich zurücknehmen; mehrfach möglich")
     back.add_argument("--journal-lost", action="store_true",
                       help="Verlust des Löschjournals hinnehmen: später Gelöschtes kann zurückkommen")
+    back.add_argument("--other-key", action="store_true",
+                      help="heutigen Bestand aufgeben, zu dem dieser Schlüsselbund nicht passt")
     back.add_argument("--no-safety-backup", action="store_true", help="bisherigen Stand vorher nicht sichern")
     options = parser.parse_args(arguments)
     try:
-        place = place_from_env()
+        ring = keyring.from_env()
+        place = place_with(ring)
         if options.command == "watch":
-            _watch(place, options.every_hours, options.keep)
+            _watch(ring, options.every_hours, options.keep)
         elif options.command == "list":
             for path, head in listing(place):
                 print(f"{path.name}  " + (f"{head['createdAt']}  {head['id']}" if head else "NICHT LESBAR"))
@@ -202,7 +209,7 @@ def main(arguments: list[str] | None = None) -> None:
         elif options.command == "verify":
             path = _find(place, options.file)
             try:
-                manifest = verify(path, place.key)
+                manifest = verify(path, place.keys)
             except BackupError as error:
                 place.log("verify", "failed", file=path.name, reason=str(error))
                 raise
@@ -225,7 +232,7 @@ def main(arguments: list[str] | None = None) -> None:
                     asyncio.run(_rebuild(place, options.database_is_current))
                 else:
                     asyncio.run(_adopt(place))
-    except (BackupError, JournalError) as error:
+    except (BackupError, JournalError, keyring.KeyringError, SealError) as error:
         sys.exit(f"Fehler: {error}")
     except asyncpg.PostgresError as error:
         sys.exit(f"Fehler: Datenbank ({type(error).__name__})")

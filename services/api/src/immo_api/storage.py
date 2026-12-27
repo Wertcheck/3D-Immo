@@ -1,5 +1,7 @@
 """Object Storage: Schnittstelle und Dateisystem-Adapter. S3 folgt nach Q-11 hinter derselben Schnittstelle.
 
+Auf dem Datenträger liegt nur Verschlüsseltes (sealing.py), auch während des Schreibens.
+
 Schlüssel: `{Mandant}/{Bereich}/{Zufall}`. Hochgeladen wird ausschliesslich in den Bereich `quarantine`.
 """
 
@@ -12,7 +14,7 @@ import os
 import re
 import secrets
 import time
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
@@ -20,9 +22,9 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 from .problems import Problem
+from .sealing import HEAD, SealError, Vault, plain_size
 
 URL_LIFETIME_S = 300
-_CHUNK = 256 * 1024
 _KEY = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/(quarantine|original|preview|shared)/[0-9a-f]{64}")
 
 
@@ -48,7 +50,8 @@ class ObjectStore(Protocol):
     async def write(self, key: str, chunks: AsyncIterator[bytes]) -> None:
         """Atomar: bei einer Ausnahme aus `chunks` entsteht kein Objekt."""
 
-    async def read(self, key: str) -> tuple[int, AsyncIterator[bytes]]: ...
+    async def read(self, key: str) -> tuple[int, AsyncIterator[bytes]]:
+        """Grösse und Inhalt; Verändertes ist ein `SealError`, nie ein Teil des Inhalts."""
 
     async def delete(self, keys: Iterable[str]) -> list[str]:
         """Liefert die Schlüssel, deren Löschung scheiterte. Fehlende Objekte sind kein Fehler."""
@@ -79,10 +82,11 @@ async def once(data: bytes) -> AsyncIterator[bytes]:
 class FileStore:
     """Dateien unter `root`; signierte Uploads nimmt die API selbst an (assets.upload)."""
 
-    def __init__(self, root: Path, signing_key: bytes, public_url: str = "") -> None:
+    def __init__(self, root: Path, signing_key: bytes, vault: Vault, public_url: str = "") -> None:
         if len(signing_key) < 32:
             raise ValueError("Signaturschlüssel braucht mindestens 32 Byte")
         self._root, self._signing_key, self._public_url = root, signing_key, public_url.rstrip("/")
+        self._vault = vault
         self._parts = root / "parts"
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self._parts.mkdir(mode=0o700, exist_ok=True)
@@ -112,8 +116,10 @@ class FileStore:
         descriptor = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             with os.fdopen(descriptor, "wb") as file:
+                sealed = self._vault.file_writer(key, file)
                 async for chunk in chunks:
-                    await asyncio.to_thread(file.write, chunk)
+                    await asyncio.to_thread(sealed.write, chunk)
+                await asyncio.to_thread(sealed.close)
                 file.flush()
                 await asyncio.to_thread(os.fsync, file.fileno())
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -125,12 +131,22 @@ class FileStore:
     async def read(self, key: str) -> tuple[int, AsyncIterator[bytes]]:
         file = open(self._path(key), "rb")  # noqa: SIM115 - der Generator schliesst
 
+        blocks = self._vault.read_file(key, file)
+        try:
+            # der erste Block vor der Antwort: ein falscher Schlüssel oder eine fremde Datei ergibt noch einen Fehler
+            first = await asyncio.to_thread(next, blocks)
+        except BaseException:
+            file.close()
+            raise
+
         async def chunks() -> AsyncIterator[bytes]:
             with file:
-                while chunk := await asyncio.to_thread(file.read, _CHUNK):
+                if first:
+                    yield first
+                while (chunk := await asyncio.to_thread(next, blocks, None)) is not None:
                     yield chunk
 
-        return os.fstat(file.fileno()).st_size, chunks()
+        return plain_size(os.fstat(file.fileno()).st_size), chunks()
 
     async def delete(self, keys: Iterable[str]) -> list[str]:
         def remove() -> list[str]:
@@ -143,6 +159,28 @@ class FileStore:
             return failed
 
         return await asyncio.to_thread(remove)
+
+    def stored(self) -> Iterator[tuple[str, bytes | None]]:
+        """Alle Dateien mit der Kennung ihres Schlüssels; None: unverschlüsselt oder unbekannter Schlüssel."""
+        for path in self._root.rglob("*"):
+            name = path.relative_to(self._root).as_posix()
+            try:
+                if path.is_symlink() or not path.is_file():
+                    continue
+                with path.open("rb") as file:
+                    identity = self._vault.key_of_file(file)
+                    if name.startswith("parts/") and os.fstat(file.fileno()).st_size < HEAD:
+                        continue  # abgebrochen, bevor es Inhalt gab
+            except FileNotFoundError:
+                continue
+            yield name, identity
+
+    def check(self) -> None:
+        """Beim Start: Eine Datei, die nicht verschlüsselt ist, wird nicht hingenommen."""
+        if foreign := [name for name, identity in self.stored() if identity is None]:
+            raise SealError(f"{len(foreign)} Dateien der Ablage sind nicht oder mit einem unbekannten Schlüssel "
+                            f"verschlüsselt, zum Beispiel {foreign[0]}. Alle nennt `status`; aus einem Backup "
+                            "wiederherstellen oder aus der Ablage entfernen")
 
     def drop_parts(self, age_s: float) -> None:
         """Reste abgebrochener Schreibvorgänge nach einem Absturz."""

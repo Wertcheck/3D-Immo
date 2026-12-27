@@ -168,7 +168,7 @@ async def latest_conflicts(scope: Scope, building_id: UUID, limit: int) -> list[
     """Letzter Stand aller Konflikte; zu viele Bytes werden abgewiesen, bevor sie geladen sind."""
     latest = ("SELECT DISTINCT ON (id) document FROM immo.conflict_states "
               "WHERE tenant_id = $1 AND building_id = $2 ORDER BY id, seq DESC")
-    if await scope.connection.fetchval(f"SELECT coalesce(sum(octet_length(document)), 0) FROM ({latest}) s",
+    if await scope.connection.fetchval(f"SELECT coalesce(sum(immo.plain_size(document)), 0) FROM ({latest}) s",
                                        scope.tenant_id, building_id) > limit:
         raise Problem(422, "Zu viele Konflikte in diesem Gebäude")
     return [r["document"] for r in await scope.connection.fetch(latest, scope.tenant_id, building_id)]
@@ -374,7 +374,7 @@ async def _restore(request: Request, response: Response, user_id: UUID, building
             for only in (" AND seq <= $3", ""):
                 latest = f"SELECT DISTINCT ON (id) document {changed}{only} ORDER BY id, seq DESC"
                 if await scope.connection.fetchval(
-                        f"SELECT coalesce(sum(octet_length(document)), 0) FROM ({latest}) s", *key
+                        f"SELECT coalesce(sum(immo.plain_size(document)), 0) FROM ({latest}) s", *key
                         ) > 2 * settings.max_model_bytes:
                     raise Problem(422, "Zu viele geänderte Konflikte seit dieser Revision")
                 states.append([r["document"] for r in await scope.connection.fetch(latest, *key)])

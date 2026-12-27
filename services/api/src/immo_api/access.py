@@ -63,9 +63,10 @@ _bearer = HTTPBearer(auto_error=False)  # nur für das OpenAPI-Schema; geprüft 
 async def current_user(request: Request, _: object = Depends(_bearer)) -> AsyncIterator[UUID]:
     issuer, subject = await request.app.state.verifier.identify(request.headers.get("authorization"))
     state = request.app.state
+    person = state.settings.vault.person(issuer, subject)
     with state.limiter.request((issuer, subject)):
         async with state.pool.acquire(timeout=state.settings.acquire_timeout_s) as connection:
-            user_id: UUID = await connection.fetchval("SELECT immo.resolve_user($1, $2)", issuer, subject)
+            user_id: UUID = await connection.fetchval("SELECT immo.resolve_user($1, $2)", issuer, person)
         yield user_id
 
 
